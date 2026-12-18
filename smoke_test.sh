@@ -1,53 +1,191 @@
 #!/bin/sh
 set -e
-BASE="http://127.0.0.1:8000"
+BASE="${HTTP_BASE:-http://127.0.0.1:8000}"
+HTTPS_BASE="${HTTPS_BASE:-https://192.168.64.2}"
 USER="${AUTH_USER:-admin}"
 PASS="${AUTH_PASS:-}"
-COOKIE_JAR="/tmp/studio_cookies.txt"
+COOKIE_JAR="/tmp/studio_cookies.$$"
+FAIL=0
+
+trap 'rm -f "$COOKIE_JAR"' EXIT
+
+pass() { echo "   OK $*"; }
+fail() { echo "   FAIL $*"; FAIL=1; }
 
 echo "0) Syntax check (py_compile)..."
-python3 -m py_compile app.py system_metrics.py storage.py && echo "   OK"
+python3 -m py_compile app.py system_metrics.py storage.py && pass "py_compile"
+
+echo "0b) JS syntax check..."
+if command -v node >/dev/null 2>&1; then
+  node --check static/app.js && pass "node --check static/app.js" || fail "JS syntax error"
+else
+  echo "   SKIP (node not installed)"
+fi
+
+echo "0c) Frontend DOM & static/app.js contract check..."
+python3 - <<'PY' || FAIL=1
+import sys
+
+html = open("static/index.html", encoding="utf-8").read()
+js = open("static/app.js", encoding="utf-8").read()
+
+errors = []
+if "</main>" not in html:
+    errors.append("missing </main> in static/index.html")
+else:
+    inside_main = html.split("</main>", 1)[0]
+    for tid in ("log-content", "audit-panel", "maint-panel", "cfg-content"):
+        if f'id="{tid}"' not in inside_main:
+            errors.append(f"#{tid} is not inside <main>")
+
+for req_id in ("cfg-form", "audit-clear", "audit-status", "audit-action",
+               "cfg-mem", "cfg-disk", "cfg-webhook", "cfg-cd", "cfg-save"):
+    if f'id="{req_id}"' not in html:
+        errors.append(f"missing id='{req_id}' in static/index.html")
+
+if 'onclick="' in js:
+    errors.append("inline onclick= found in static/app.js")
+
+fetch_pos = js.find("window.fetch =")
+refresh_pos = js.find("\nrefresh();")
+if fetch_pos == -1:
+    errors.append("missing window.fetch wrapper in static/app.js")
+elif refresh_pos != -1 and fetch_pos > refresh_pos:
+    errors.append("window.fetch wrapper declared after initial refresh()")
+
+if errors:
+    for e in errors:
+        print(f"   FAIL {e}")
+    sys.exit(1)
+print("   OK frontend DOM & JS contracts")
+PY
+
+echo "0d) Backend module contract check..."
+python3 - <<'PY' || FAIL=1
+import inspect
+import sys
+import storage
+import system_metrics
+
+errors = []
+if not hasattr(system_metrics, "validate_webhook_url"):
+    errors.append("system_metrics.validate_webhook_url missing")
+if not hasattr(system_metrics, "get_process_comm"):
+    errors.append("system_metrics.get_process_comm missing")
+
+for key in ("webhook_url", "webhook_cooldown_sec"):
+    if key not in getattr(storage, "DEFAULT_SETTINGS", {}):
+        errors.append(f"storage.DEFAULT_SETTINGS missing '{key}'")
+
+save_sig = inspect.signature(storage.save_settings)
+if len(save_sig.parameters) < 1:
+    errors.append("storage.save_settings takes no arguments")
+elif len(save_sig.parameters) != 1 and not any(
+    p.default is not inspect.Parameter.empty for p in list(save_sig.parameters.values())[1:]
+):
+    errors.append(f"storage.save_settings signature incompatible with save_settings(dict): {save_sig}")
+
+audit_sig = inspect.signature(storage.get_audit_logs)
+for p in ("limit", "action", "status"):
+    if p not in audit_sig.parameters:
+        errors.append(f"storage.get_audit_logs missing param '{p}'")
+
+if errors:
+    for e in errors:
+        print(f"   FAIL {e}")
+    sys.exit(1)
+print("   OK backend module contracts")
+PY
 
 echo "1) Checking /healthz (HTTP local)..."
-curl -sf "$BASE/healthz" | grep -q '"ok"' && echo "   OK"
+curl -sf "$BASE/healthz" | grep -q '"ok"' && pass "/healthz local" || fail "/healthz local"
 
 echo "2) Checking /healthz (HTTPS via Caddy)..."
-curl -ksf "https://192.168.64.2/healthz" | grep -q '"ok"' && echo "   OK"
+curl -ksf "$HTTPS_BASE/healthz" | grep -q '"ok"' && pass "/healthz HTTPS" || fail "/healthz HTTPS"
 
 echo "3) Checking 401 without auth..."
-CODE=$(curl -ks -o /dev/null -w "%{http_code}" "https://192.168.64.2/api/stats")
-[ "$CODE" = "401" ] && echo "   OK (401)" || { echo "   FAIL ($CODE)"; exit 1; }
+CODE=$(curl -ks -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/stats")
+[ "$CODE" = "401" ] && pass "(401)" || fail "expected 401 got $CODE"
 
 if [ -n "$PASS" ]; then
   echo "4) Checking authenticated endpoints via HTTPS..."
-  for ep in /api/stats /api/network /api/audit /api/maintenance /api/settings "/api/export?type=metrics" "/api/config?file=hosts"; do
-    CODE=$(curl -ks -u "$USER:$PASS" -o /dev/null -w "%{http_code}" "https://192.168.64.2$ep")
-    [ "$CODE" = "200" ] && echo "   OK $ep (200)" || { echo "   FAIL $ep ($CODE)"; exit 1; }
+  for ep in /api/stats /api/network /api/audit "/api/audit?status=ok&action=auth:login&limit=10" /api/maintenance /api/settings "/api/export?type=metrics" "/api/config?file=hosts"; do
+    CODE=$(curl -ks -u "$USER:$PASS" -o /dev/null -w "%{http_code}" "$HTTPS_BASE$ep")
+    [ "$CODE" = "200" ] && pass "$ep (200)" || fail "$ep ($CODE)"
   done
 
-  echo "5) Checking session cookie login..."
+  echo "5) Checking session cookie login & logout..."
   rm -f "$COOKIE_JAR"
   LOGIN_CODE=$(curl -ks -c "$COOKIE_JAR" -H "Content-Type: application/json" \
     -d "{\"username\":\"$USER\",\"password\":\"$PASS\"}" \
-    -o /dev/null -w "%{http_code}" "https://192.168.64.2/api/login")
-  [ "$LOGIN_CODE" = "200" ] || { echo "   FAIL login ($LOGIN_CODE)"; exit 1; }
-  S_CODE=$(curl -ks -b "$COOKIE_JAR" -o /dev/null -w "%{http_code}" "https://192.168.64.2/api/stats")
-  [ "$S_CODE" = "200" ] && echo "   OK cookie session (200)" || { echo "   FAIL cookie session ($S_CODE)"; exit 1; }
+    -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/login")
+  [ "$LOGIN_CODE" = "200" ] && pass "login (200)" || fail "login ($LOGIN_CODE)"
+
+  S_CODE=$(curl -ks -b "$COOKIE_JAR" -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/stats")
+  [ "$S_CODE" = "200" ] && pass "cookie session (200)" || fail "cookie session ($S_CODE)"
+
+  LO_CODE=$(curl -ks -b "$COOKIE_JAR" -c "$COOKIE_JAR" -X POST -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/logout")
+  [ "$LO_CODE" = "200" ] && pass "logout (200)" || fail "logout ($LO_CODE)"
+
+  AFTER_LO=$(curl -ks -b "$COOKIE_JAR" -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/stats")
+  [ "$AFTER_LO" = "401" ] && pass "post-logout rejected (401)" || fail "post-logout expected 401 got $AFTER_LO"
   rm -f "$COOKIE_JAR"
 
   echo "6) Checking invalid config allowlist (400)..."
-  BAD_CODE=$(curl -ks -u "$USER:$PASS" -o /dev/null -w "%{http_code}" "https://192.168.64.2/api/config?file=invalid")
-  [ "$BAD_CODE" = "400" ] && echo "   OK (400)" || { echo "   FAIL ($BAD_CODE)"; exit 1; }
+  BAD_CODE=$(curl -ks -u "$USER:$PASS" -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/config?file=invalid")
+  [ "$BAD_CODE" = "400" ] && pass "(400)" || fail "invalid config ($BAD_CODE)"
 
   echo "7) Checking CSV export & formula injection guard..."
-  CSV_OUT=$(curl -ks -u "$USER:$PASS" "https://192.168.64.2/api/export?type=audit")
-  echo "$CSV_OUT" | grep -q "^time,actor,action,target,status,detail" && echo "   OK header"
-  if echo "$CSV_OUT" | grep -qE ',(=|\+|-|@)'; then
-    echo "   FAIL formula cell detected"; exit 1
+  CSV_OUT=$(curl -ks -u "$USER:$PASS" "$HTTPS_BASE/api/export?type=audit")
+  echo "$CSV_OUT" | grep -q "^time,actor,action,target,status,detail" && pass "CSV header" || fail "CSV header"
+  if echo "$CSV_OUT" | grep -qE ',[[:space:]]*(=|\+|-|@)'; then
+    fail "raw formula cell detected"
   else
-    echo "   OK no raw formula cells"
+    pass "no raw formula cells"
+  fi
+
+  echo "8) Checking non-dict JSON body guards (expect 400, not 500)..."
+  for ep in /api/settings /api/service /api/process/kill; do
+    CODE=$(curl -ks -u "$USER:$PASS" -X POST -H "Content-Type: application/json" \
+      -d '[]' -o /dev/null -w "%{http_code}" "$HTTPS_BASE$ep")
+    [ "$CODE" = "400" ] && pass "POST $ep [] -> 400" || fail "POST $ep [] expected 400 got $CODE"
+  done
+
+  echo "9) Checking invalid input type & bool PID guards..."
+  SVC_ARR=$(curl -ks -u "$USER:$PASS" -X POST -H "Content-Type: application/json" \
+    -d '{"name":["sshd"],"action":"start"}' -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/service")
+  [ "$SVC_ARR" = "400" ] && pass "POST /api/service array name -> 400" || fail "POST /api/service array name got $SVC_ARR"
+
+  KILL_BOOL=$(curl -ks -u "$USER:$PASS" -X POST -H "Content-Type: application/json" \
+    -d '{"pid":true}' -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/process/kill")
+  case "$KILL_BOOL" in
+    400|403) pass "POST /api/process/kill bool pid -> $KILL_BOOL" ;;
+    *) fail "POST /api/process/kill bool pid got $KILL_BOOL" ;;
+  esac
+
+  echo "10) Checking webhook URL validation (expect 400)..."
+  BAD_WH=$(curl -ks -u "$USER:$PASS" -X POST -H "Content-Type: application/json" \
+    -d '{"webhook_url":"javascript:alert(1)"}' -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/settings")
+  [ "$BAD_WH" = "400" ] && pass "POST /api/settings bad webhook -> 400" || fail "POST /api/settings bad webhook got $BAD_WH"
+
+  echo "11) Checking /api/backup integrity & secret redaction..."
+  BK=$(curl -ks -u "$USER:$PASS" "$HTTPS_BASE/api/backup")
+  if echo "$BK" | grep -q '"errors"'; then
+    fail "/api/backup contains file read errors"
+  else
+    pass "/api/backup no read errors"
+  fi
+  if [ "${#PASS}" -ge 4 ] && echo "$BK" | grep -qF "$PASS"; then
+    fail "/api/backup leaked AUTH_PASS!"
+  else
+    pass "/api/backup secret redacted"
   fi
 else
-  echo "4-7) Skipping auth checks (set AUTH_PASS to test)"
+  echo "4-11) Skipping auth checks (set AUTH_PASS to test)"
+fi
+
+if [ "$FAIL" -ne 0 ]; then
+  echo "Smoke tests FAILED."
+  exit 1
 fi
 echo "All smoke tests passed."

@@ -78,7 +78,8 @@ def _get_session_user(token):
         for k in expired[:64]:
             SESSIONS.pop(k, None)
         data = SESSIONS.get(token)
-        if not data:
+        if not data or data["exp"] < now:
+            SESSIONS.pop(token, None)
             return None
         return data["user"]
 
@@ -153,17 +154,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
-            self._send_json(400, {"error": "Invalid Content-Length"})
-            return None
+            raise ValueError("Invalid Content-Length")
         if length < 0 or length > MAX_BODY_BYTES:
-            self._send_json(413, {"error": "Payload too large"})
-            return None
-        try:
-            raw = self.rfile.read(length).decode("utf-8")
-            return json.loads(raw) if raw else {}
-        except Exception:
-            self._send_json(400, {"error": "Invalid JSON"})
-            return None
+            raise ValueError("Request body too large")
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        if not raw.strip():
+            return {}
+        parsed = json.loads(raw.decode("utf-8"))
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON body must be an object")
+        return parsed
 
     def _authenticate(self, is_api=True):
         user = _get_session_user(self._cookie_token())
@@ -291,6 +291,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             self._handle_post()
+        except ValueError as e:
+            self._send_json(400, {"error": str(e)})
         except Exception:
             traceback.print_exc(file=sys.stderr)
             try:

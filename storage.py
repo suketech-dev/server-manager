@@ -11,6 +11,8 @@ _LAST_METRIC_TS = 0.0
 DEFAULT_SETTINGS = {
     "mem_alert_pct": 85,
     "disk_alert_pct": 85,
+    "webhook_url": "",
+    "webhook_cooldown_sec": 300,
 }
 
 def _connect():
@@ -85,20 +87,52 @@ def get_settings(force_db=False):
     _SETTINGS_CACHE = dict(result)
     return dict(result)
 
-def save_settings(mem_alert_pct, disk_alert_pct):
-    mem_val = _parse_pct(mem_alert_pct, DEFAULT_SETTINGS["mem_alert_pct"])
-    disk_val = _parse_pct(disk_alert_pct, DEFAULT_SETTINGS["disk_alert_pct"])
+def save_settings(settings_or_mem, disk_alert_pct=None, webhook_url=None, webhook_cooldown_sec=None):
+    global _SETTINGS_CACHE
+    if isinstance(settings_or_mem, dict):
+        src = settings_or_mem
+        mem_val = src.get("mem_alert_pct", DEFAULT_SETTINGS.get("mem_alert_pct", 85))
+        disk_val = src.get("disk_alert_pct", DEFAULT_SETTINGS.get("disk_alert_pct", 85))
+        wh_val = src.get("webhook_url", DEFAULT_SETTINGS.get("webhook_url", ""))
+        cd_val = src.get("webhook_cooldown_sec", DEFAULT_SETTINGS.get("webhook_cooldown_sec", 300))
+    else:
+        mem_val = settings_or_mem
+        disk_val = disk_alert_pct if disk_alert_pct is not None else DEFAULT_SETTINGS.get("disk_alert_pct", 85)
+        wh_val = webhook_url if webhook_url is not None else DEFAULT_SETTINGS.get("webhook_url", "")
+        cd_val = webhook_cooldown_sec if webhook_cooldown_sec is not None else DEFAULT_SETTINGS.get("webhook_cooldown_sec", 300)
+
+    def _check_int_range(val, name, lo, hi):
+        if isinstance(val, bool) or not isinstance(val, (int, float, str)):
+            raise ValueError(f"{name} must be a number")
+        f = float(val)
+        if f != f or f in (float("inf"), float("-inf")):
+            raise ValueError(f"{name} must be finite")
+        n = int(f)
+        if n < lo or n > hi:
+            raise ValueError(f"{name} must be between {lo} and {hi}")
+        return n
+
+    clean = {
+        "mem_alert_pct": _check_int_range(mem_val, "mem_alert_pct", 10, 99),
+        "disk_alert_pct": _check_int_range(disk_val, "disk_alert_pct", 10, 99),
+        "webhook_url": str(wh_val or "").strip(),
+        "webhook_cooldown_sec": _check_int_range(cd_val, "webhook_cooldown_sec", 30, 86400),
+    }
     with DB_LOCK:
-        conn = _connect()
+        conn = _conn()
         try:
-            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('mem_alert_pct', ?)", (str(mem_val),))
-            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('disk_alert_pct', ?)", (str(disk_val),))
+            for k, v in clean.items():
+                conn.execute(
+                    "INSERT INTO settings(key, value) VALUES(?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (k, str(v)),
+                )
             conn.commit()
         finally:
             conn.close()
-    global _SETTINGS_CACHE
-    _SETTINGS_CACHE = {"mem_alert_pct": mem_val, "disk_alert_pct": disk_val}
-    return dict(_SETTINGS_CACHE)
+        _SETTINGS_CACHE = dict(clean)
+    return dict(clean)
+
 
 def record_metric(load1, mem_pct):
     global _LAST_METRIC_TS

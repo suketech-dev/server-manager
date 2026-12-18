@@ -1,3 +1,5 @@
+import json
+import re
 import os
 import shutil
 import subprocess
@@ -192,7 +194,9 @@ def read_config_file(key, max_bytes=65536):
         return None, str(e)
 
 def build_backup_payload(base_dir):
+    import hashlib
     files = {}
+    errors = {}
     for label, path in [
         ("app.py", os.path.join(base_dir, "app.py")),
         ("system_metrics.py", os.path.join(base_dir, "system_metrics.py")),
@@ -201,10 +205,25 @@ def build_backup_payload(base_dir):
     ]:
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as f:
-                files[label] = f.read()
+                content = f.read()
+            if label == "server-studio.initd":
+                content = re.sub(
+                    r'(?im)^([ \t]*(?:export[ \t]+)?AUTH_PASS[ \t]*=[ \t]*).*$',
+                    r'\1"***REDACTED***"',
+                    content,
+                )
+            files[label] = content
         except Exception as e:
-            files[label] = f"(error reading {path}: {e})"
-    return {"hostname": os.uname().nodename, "files": files}
+            errors[label] = str(e)
+    canonical = json.dumps(files, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    payload = {
+        "hostname": os.uname().nodename,
+        "sha256": hashlib.sha256(canonical).hexdigest(),
+        "files": files,
+    }
+    if errors:
+        payload["errors"] = errors
+    return payload
 
 def get_maintenance_info():
     apk_updates = []
@@ -237,3 +256,26 @@ def get_maintenance_info():
             pass
 
     return {"apk_updates": apk_updates[:20], "apk_count": len(apk_updates), "disk_dirs": disk_dirs, "crons": crons[:15]}
+
+def validate_webhook_url(url):
+    if url is None:
+        return ""
+    if not isinstance(url, str):
+        raise ValueError("webhook_url must be a string")
+    u = url.strip()
+    if not u:
+        return ""
+    from urllib.parse import urlparse
+    parsed = urlparse(u)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("webhook_url must start with http:// or https://")
+    return u
+
+
+def get_process_comm(pid):
+    try:
+        with open(f"/proc/{int(pid)}/comm", "r", encoding="utf-8", errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
