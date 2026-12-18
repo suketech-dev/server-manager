@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Alpine Server Studio v2.9.1 — Yaru-inspired Desktop Console Design System
+   Alpine Server Studio v3.0.0 — Yaru-inspired Desktop Console Design System
    Semantic tokens · 4px grid · Aubergine Terminal · WCAG 2.1 AA · Light/Dark
    ========================================================================== */
 
@@ -494,7 +494,7 @@ html, body, .desktop-shell { height: 100%; }
   #sec-compute .table-wrap { max-height: 55vh; }
 }
 
-/* === Metrics History & Trends (v2.9.1) === */
+/* === Metrics History & Trends (v3.0.0) === */
 .hist-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hist-meta { font-size: 12px; }
 .hist-range-group { display: inline-flex; gap: 4px; }
@@ -537,7 +537,7 @@ html, body, .desktop-shell { height: 100%; }
   .hist-grid { grid-template-columns: 1fr; }
 }
 
-/* === Storage & Mounts (v2.9.1) === */
+/* === Storage & Mounts (v3.0.0) === */
 .stor-kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -567,7 +567,7 @@ html, body, .desktop-shell { height: 100%; }
   .stor-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* === Cron & Scheduled Tasks (v2.9.1) === */
+/* === Cron & Scheduled Tasks (v3.0.0) === */
 .cron-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .cron-split {
   display: grid;
@@ -579,7 +579,7 @@ html, body, .desktop-shell { height: 100%; }
   .cron-kpi-grid, .cron-split { grid-template-columns: 1fr; }
 }
 
-/* === Security & Sessions (v2.9.1) === */
+/* === Security & Sessions (v3.0.0) === */
 .sec-posture {
   display: flex;
   flex-wrap: wrap;
@@ -588,7 +588,7 @@ html, body, .desktop-shell { height: 100%; }
   font-size: 12px;
 }
 
-/* === System-wide Polish (v2.9.1) === */
+/* === System-wide Polish (v3.0.0) === */
 h2.win-title { margin: 0; font-size: inherit; }
 .cron-readonly-note { font-weight: 400; font-size: 12px; }
 

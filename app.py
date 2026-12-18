@@ -399,7 +399,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload = {
                 "event": "test",
                 "hostname": os.uname().nodename,
-                "message": "Alpine Server Studio v2.9.1 test webhook",
+                "message": "Alpine Server Studio v3.0.0 test webhook",
             }
             ok, detail = metrics.send_webhook_payload(url, payload, timeout=5)
             status_lbl = "ok" if ok else ("blocked" if str(detail).startswith("blocked:") else "error")
@@ -462,7 +462,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     storage.init_db()
-    print(f"Server Studio (v2.2.0 Alerts + CSV) running on http://{HOST}:{PORT}", flush=True)
+    print(f"Server Studio (v3.0.0 Alerts + CSV) running on http://{HOST}:{PORT}", flush=True)
     if AUTH_PASS == "change-me-now":
         print("[SECURITY] WARNING: AUTH_PASS is still set to default! Change it immediately.", flush=True)
     http.server.ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
