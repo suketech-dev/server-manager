@@ -239,3 +239,10 @@ if [ -n "$PASS" ]; then
   H_BAD=$(curl -ks -u "$USER:$PASS" -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/metrics/history?range=999d")
   [ "$H_BAD" = "400" ] && echo "   OK invalid range blocked (400)" || { echo "   FAIL invalid range expected 400 got $H_BAD"; exit 1; }
 fi
+
+if [ -n "$PASS" ]; then
+  echo "17) Checking /api/storage (200 + mounts list)..."
+  S_BODY=$(curl -ks -u "$USER:$PASS" -w "\n%{http_code}" "$HTTPS_BASE/api/storage")
+  S_CODE=$(echo "$S_BODY" | tail -n 1)
+  [ "$S_CODE" = "200" ] && echo "$S_BODY" | grep -q '"mounts"'     && echo "   OK /api/storage (200)"     || { echo "   FAIL /api/storage got $S_CODE"; exit 1; }
+fi

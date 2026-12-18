@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Alpine Server Studio v2.6.0 — Yaru-inspired Desktop Console Design System
+   Alpine Server Studio v2.7.0 — Yaru-inspired Desktop Console Design System
    Semantic tokens · 4px grid · Aubergine Terminal · WCAG 2.1 AA · Light/Dark
    ========================================================================== */
 
@@ -492,7 +492,7 @@ html, body, .desktop-shell { height: 100%; }
   #sec-compute .table-wrap { max-height: 55vh; }
 }
 
-/* === Metrics History & Trends (v2.6.0) === */
+/* === Metrics History & Trends (v2.7.0) === */
 .hist-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hist-meta { font-size: 12px; }
 .hist-range-group { display: inline-flex; gap: 4px; }
@@ -533,4 +533,34 @@ html, body, .desktop-shell { height: 100%; }
 }
 @media (max-width: 960px) {
   .hist-grid { grid-template-columns: 1fr; }
+}
+
+/* === Storage & Mounts (v2.7.0) === */
+.stor-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 12px 4px;
+}
+.stor-kpi {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.stor-kpi-lbl { font-size: 11px; color: var(--color-fg-muted); letter-spacing: 0.04em; }
+.stor-kpi-val { font-size: 18px; font-weight: 700; color: var(--color-fg); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.stor-bar-wrap { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+.stor-bar { flex: 1; height: 7px; background: var(--color-hover); border-radius: 99px; overflow: hidden; }
+.stor-bar-fill { height: 100%; background: var(--color-accent); border-radius: 99px; }
+.stor-bar-fill.warn { background: var(--color-warn); }
+.stor-bar-fill.crit { background: var(--color-alert-line, #f87171); }
+.stor-pct { font-size: 12px; min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+.mode-pill {
+  display: inline-block; padding: 1px 6px; border-radius: 4px;
+  font-size: 11px; font-weight: 600; background: var(--color-ok-bg); color: var(--color-ok);
+}
+.mode-pill.ro { background: var(--color-warn-bg); color: var(--color-warn); }
+@media (max-width: 960px) {
+  .stor-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -18,7 +18,7 @@
     </div>
     <div class="sys-center" aria-live="polite">
       <span class="live-dot" aria-hidden="true"></span>
-      <span>v2.6.0 · Updated <span id="updated">--:--:--</span></span>
+      <span>v2.7.0 · Updated <span id="updated">--:--:--</span></span>
     </div>
     <div class="sys-right">
       <span class="sys-pill">Uptime <strong id="uptime">-</strong></span>
@@ -45,6 +45,10 @@
       <a class="nav-item" href="#history" data-view="history" title="Metrics History & Trends">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h2v16h16v2H3V3zm4 12l4-5 4 3 5-7 1.6 1.2L15.4 16l-4-3-2.8 3.5L7 15z"/></svg>
         <span>History</span>
+      </a>
+      <a class="nav-item" href="#storage" data-view="storage" title="Storage & Mounts">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm2 1v2h2V6H6zm-2 9a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4zm2 1v2h2v-2H6z"/></svg>
+        <span>Storage</span>
       </a>
       <div class="dock-sep" role="separator"></div>
       <a class="nav-item" href="#logs" data-view="logs" title="Live Logs (1)">
@@ -201,6 +205,39 @@
             </div>
             <svg id="hist-disk-svg" class="hist-svg" viewBox="0 0 960 180" role="img" aria-label="Disk usage trend chart"></svg>
           </div>
+        </div>
+      </section>
+
+      <!-- Storage & Mounts -->
+      <section id="sec-storage" class="win-card hidden" aria-label="Storage and Mounts">
+        <div class="win-head">
+          <div class="win-title">Storage &amp; Mounts</div>
+          <div class="hist-controls">
+            <span id="stor-meta" class="muted hist-meta">-</span>
+            <button class="btn" id="stor-refresh" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="stor-kpi-grid">
+          <div class="stor-kpi"><div class="stor-kpi-lbl">MOUNTS</div><div id="stor-count" class="stor-kpi-val">-</div></div>
+          <div class="stor-kpi"><div class="stor-kpi-lbl">TOTAL CAPACITY</div><div id="stor-total" class="stor-kpi-val">-</div></div>
+          <div class="stor-kpi"><div class="stor-kpi-lbl">MAX DISK USED</div><div id="stor-max-disk" class="stor-kpi-val">-</div></div>
+          <div class="stor-kpi"><div class="stor-kpi-lbl">MAX INODE USED</div><div id="stor-max-ino" class="stor-kpi-val">-</div></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mount</th>
+                <th>Device</th>
+                <th>FS</th>
+                <th>Mode</th>
+                <th>Used / Total</th>
+                <th>Disk Usage</th>
+                <th>Inodes</th>
+              </tr>
+            </thead>
+            <tbody id="stor-rows"><tr><td colspan="7" class="muted">Loading...</td></tr></tbody>
+          </table>
         </div>
       </section>
 

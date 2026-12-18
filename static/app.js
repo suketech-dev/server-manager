@@ -536,7 +536,7 @@ setInterval(() => { if (!document.hidden) refresh(); }, 3000);
 setInterval(() => { if (!document.hidden) loadNetwork(); }, 15000);
 
 /* === Hash View Router === */
-const _validViews = new Set(['overview', 'compute', 'network', 'history', 'logs', 'audit', 'maint', 'config']);
+const _validViews = new Set(['overview', 'compute', 'network', 'history', 'storage', 'logs', 'audit', 'maint', 'config']);
 const _fastTabViews = new Set(['logs', 'audit', 'maint', 'config']);
 
 function setView(view, updateHash = true) {
@@ -545,18 +545,21 @@ function setView(view, updateHash = true) {
   const secCompute = $('sec-compute');
   const secNetwork = $('sec-network');
   const secHistory = $('sec-history');
+  const secStorage = $('sec-storage');
   const secFastTabs = $('sec-fasttabs');
 
   const isOverview = v === 'overview';
   const isCompute = v === 'compute';
   const isNetwork = v === 'network';
   const isHistory = v === 'history';
+  const isStorage = v === 'storage';
   const isFastTab = _fastTabViews.has(v);
 
   if (secOverview) secOverview.classList.toggle('hidden', !isOverview);
   if (secCompute) secCompute.classList.toggle('hidden', !(isOverview || isCompute));
   if (secNetwork) secNetwork.classList.toggle('hidden', !(isOverview || isNetwork));
   if (secHistory) secHistory.classList.toggle('hidden', !isHistory);
+  if (secStorage) secStorage.classList.toggle('hidden', !isStorage);
   if (secFastTabs) secFastTabs.classList.toggle('hidden', !isFastTab);
 
   // Sync sidebar active item
@@ -573,6 +576,8 @@ function setView(view, updateHash = true) {
     loadNetwork();
   } else if (isHistory) {
     loadHistory();
+  } else if (isStorage) {
+    loadStorage();
   } else if (isOverview) {
     refresh();
   }
@@ -773,3 +778,56 @@ on('hist-1h', 'click', () => loadHistory('1h'));
 on('hist-6h', 'click', () => loadHistory('6h'));
 on('hist-24h', 'click', () => loadHistory('24h'));
 on('hist-refresh', 'click', () => loadHistory());
+
+/* === Storage & Mounts (v2.7.0) === */
+let storageInFlight = false;
+
+function storBarHtml(pct, threshold) {
+  const p = Math.min(100, Math.max(0, Number(pct) || 0));
+  const th = Number.isFinite(Number(threshold)) ? Number(threshold) : 85;
+  const cls = p >= th ? 'crit' : (p >= Math.max(10, th - 15) ? 'warn' : '');
+  return `<div class="stor-bar-wrap"><div class="stor-bar"><div class="stor-bar-fill ${cls}" style="width:${p.toFixed(1)}%"></div></div><span class="stor-pct">${p.toFixed(1)}%</span></div>`;
+}
+
+async function loadStorage() {
+  if (storageInFlight) return;
+  storageInFlight = true;
+  const tbody = $('stor-rows');
+  try {
+    const res = await fetch('/api/storage');
+    const d = await readJsonSafe(res);
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+
+    const s = d.summary || {};
+    setText('stor-count', String(s.mount_count ?? 0));
+    setText('stor-total', `${Number(s.used_gb || 0).toFixed(1)} / ${Number(s.total_gb || 0).toFixed(1)} GB`);
+    setText('stor-max-disk', `${Number(s.max_used_pct || 0).toFixed(1)}%`);
+    setText('stor-max-ino', `${Number(s.max_inode_pct || 0).toFixed(1)}%`);
+    setText('stor-meta', `Threshold >= ${diskAlertPct}%`);
+
+    const rows = d.mounts || [];
+    if (!tbody) return;
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="muted">No mount points detected</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows.map((m) => `<tr>
+      <td><code>${escapeHtml(m.mount)}</code></td>
+      <td class="muted">${escapeHtml(m.device)}</td>
+      <td>${escapeHtml(m.fstype)}</td>
+      <td><span class="mode-pill ${m.mode === 'ro' ? 'ro' : ''}">${escapeHtml(m.mode)}</span></td>
+      <td>${escapeHtml(Number(m.used_gb).toFixed(2))} / ${escapeHtml(Number(m.total_gb).toFixed(2))} GB</td>
+      <td>${storBarHtml(m.used_pct, diskAlertPct)}</td>
+      <td>${storBarHtml(m.inodes_pct, diskAlertPct)}</td>
+    </tr>`).join('');
+  } catch (e) {
+    setText('stor-meta', `Error: ${e.message}`);
+    if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="muted">Failed to load storage: ${escapeHtml(e.message)}</td></tr>`;
+    showToast(`Failed to load storage: ${e.message}`);
+  } finally {
+    storageInFlight = false;
+  }
+}
+
+on('stor-refresh', 'click', loadStorage);
+

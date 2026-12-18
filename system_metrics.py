@@ -377,3 +377,79 @@ def get_process_comm(pid):
     except OSError:
         return None
 
+_VIRTUAL_FS = {
+    "proc", "sysfs", "devpts", "devtmpfs", "cgroup", "cgroup2",
+    "mqueue", "hugetlbfs", "debugfs", "tracefs", "securityfs",
+    "pstore", "autofs", "rpc_pipefs", "configfs", "fusectl",
+    "binfmt_misc", "nsfs", "efivarfs", "ramfs", "bpf", "overlayfs",
+}
+
+
+def get_storage_info():
+    mounts = []
+    seen = set()
+    try:
+        with open("/proc/mounts", "r", encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()
+    except OSError:
+        lines = []
+
+    for raw in lines:
+        parts = raw.split()
+        if len(parts) < 4:
+            continue
+        dev, mp, fstype, opts = parts[0], parts[1].replace("\040", " "), parts[2], parts[3]
+        if fstype in _VIRTUAL_FS:
+            continue
+        if fstype == "tmpfs" and mp not in ("/tmp", "/run", "/dev/shm"):
+            continue
+        key = (dev, mp)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            st = os.statvfs(mp)
+        except OSError:
+            continue
+        total_b = st.f_frsize * st.f_blocks
+        if total_b <= 0:
+            continue
+        free_b = st.f_frsize * st.f_bavail
+        used_b = max(0, total_b - (st.f_frsize * st.f_bfree))
+        used_pct = round((used_b / total_b) * 100.0, 1) if total_b > 0 else 0.0
+
+        ino_total = int(st.f_files)
+        ino_free = int(st.f_ffree)
+        ino_used = max(0, ino_total - ino_free)
+        ino_pct = round((ino_used / ino_total) * 100.0, 1) if ino_total > 0 else 0.0
+
+        opt_list = opts.split(",")
+        mode = "ro" if "ro" in opt_list else "rw"
+        mounts.append({
+            "device": dev,
+            "mount": mp,
+            "fstype": fstype,
+            "mode": mode,
+            "total_gb": round(total_b / (1024 ** 3), 2),
+            "used_gb": round(used_b / (1024 ** 3), 2),
+            "avail_gb": round(free_b / (1024 ** 3), 2),
+            "used_pct": used_pct,
+            "inodes_total": ino_total,
+            "inodes_used": ino_used,
+            "inodes_pct": ino_pct,
+        })
+
+    mounts.sort(key=lambda x: (0 if x["mount"] == "/" else 1, -x["used_pct"], x["mount"]))
+    phys = [m for m in mounts if m["fstype"] != "tmpfs"]
+    src = phys or mounts
+    return {
+        "mounts": mounts,
+        "summary": {
+            "mount_count": len(mounts),
+            "total_gb": round(sum(m["total_gb"] for m in src), 2),
+            "used_gb": round(sum(m["used_gb"] for m in src), 2),
+            "max_used_pct": max((m["used_pct"] for m in src), default=0.0),
+            "max_inode_pct": max((m["inodes_pct"] for m in src), default=0.0),
+        },
+    }
+
