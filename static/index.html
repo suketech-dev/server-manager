@@ -13,14 +13,14 @@
       <div class="logo">AS</div>
       <div>
         <h1 id="host">codeos</h1>
-        <div class="subtitle"><span class="dot"></span><span>Live Console · v2.3.0 · Updated <span id="updated">--:--:--</span></span></div>
+        <div class="subtitle"><span class="dot"></span><span>Live Console · v2.4.0 · Updated <span id="updated">--:--:--</span></span></div>
       </div>
     </div>
     <div class="header-right">
       <a class="btn" href="/api/backup" download="server-studio-backup.json">Backup</a>
       <div class="chip">Uptime <strong id="uptime">-</strong></div>
-      <button class="btn" id="logout-btn">Logout</button>
-      <button class="btn-icon" id="theme-toggle" title="สลับโหมดสว่าง/มืด">◐</button>
+      <button class="btn" id="logout-btn" type="button">Logout</button>
+      <button class="btn-icon" id="theme-toggle" type="button" title="สลับโหมดสว่าง/มืด">◐</button>
     </div>
   </div>
 </header>
@@ -56,7 +56,7 @@
   </div>
   <div class="row-bot">
     <div class="card">
-      <div class="card-head"><span class="label">Network &amp; Listening Ports</span><div class="log-controls"><span class="hint" id="port-count">Auto 15s</span><button class="btn" id="net-refresh">Refresh</button></div></div>
+      <div class="card-head"><span class="label">Network &amp; Listening Ports</span><div class="log-controls"><span class="hint" id="port-count">Auto 15s</span><button class="btn" id="net-refresh" type="button">Refresh</button></div></div>
       <div class="net-stack">
         <div class="table-wrap"><table><thead><tr><th>Interface</th><th>IP Address</th><th>State</th></tr></thead><tbody id="net-ifaces"><tr><td colspan="3" style="color:var(--muted)">Loading...</td></tr></tbody></table></div>
         <div class="table-wrap"><table><thead><tr><th>Proto</th><th>Local Address</th><th>State</th></tr></thead><tbody id="net-ports"><tr><td colspan="3" style="color:var(--muted)">Loading...</td></tr></tbody></table></div>
@@ -65,27 +65,28 @@
     <div class="card">
       <div class="card-head">
         <div class="tabs">
-          <button class="tab-btn active" id="tab-logs">Live Logs</button>
-          <button class="tab-btn" id="tab-audit">Audit Trail</button>
-          <button class="tab-btn" id="tab-maint">Maintenance</button>
-          <button class="tab-btn" id="tab-config">Config</button>
+          <button class="tab-btn active" id="tab-logs" type="button">Live Logs</button>
+          <button class="tab-btn" id="tab-audit" type="button">Audit Trail</button>
+          <button class="tab-btn" id="tab-maint" type="button">Maintenance</button>
+          <button class="tab-btn" id="tab-config" type="button">Config</button>
         </div>
         <div class="log-controls" id="log-toolbar">
           <input class="filter-input" id="log-filter" type="text" placeholder="Filter logs...">
           <select id="log-select"><option value="server-studio.err">server-studio.err</option><option value="server-studio.log">server-studio.log</option><option value="messages">messages</option></select>
-          <button class="btn" id="log-refresh">Refresh</button>
+          <button class="btn" id="log-refresh" type="button">Refresh</button>
         </div>
         <div class="log-controls hidden" id="audit-toolbar">
-          <select id="audit-status">
+          <select id="audit-status" aria-label="Audit status filter">
             <option value="">All status</option>
             <option value="ok">ok</option>
             <option value="blocked">blocked</option>
             <option value="error">error</option>
           </select>
-          <input class="filter-input" id="audit-action" type="text" placeholder="Action (e.g. webhook:alert)" style="max-width:190px">
-          <button class="btn" id="audit-refresh">Refresh</button>
+          <input class="filter-input" id="audit-action" type="text" placeholder="Action (e.g. webhook:alert)" aria-label="Audit action filter">
+          <button class="btn" id="audit-clear" type="button">Clear</button>
+          <button class="btn" id="audit-refresh" type="button">Refresh</button>
         </div>
-        <div class="log-controls hidden" id="maint-toolbar"><button class="btn" id="maint-refresh">Refresh</button></div>
+        <div class="log-controls hidden" id="maint-toolbar"><button class="btn" id="maint-refresh" type="button">Refresh</button></div>
         <div class="log-controls hidden" id="cfg-toolbar">
           <select id="cfg-select">
             <option value="hosts">/etc/hosts</option>
@@ -93,13 +94,25 @@
             <option value="interfaces">/etc/network/interfaces</option>
             <option value="caddyfile">/etc/caddy/Caddyfile</option>
           </select>
-          <button class="btn" id="cfg-refresh">Refresh</button>
+          <button class="btn" id="cfg-refresh" type="button">Refresh</button>
         </div>
       </div>
       <pre class="log-box" id="log-content">Loading log...</pre>
-      <div class="audit-wrap hidden" id="audit-panel"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Status</th></tr></thead><tbody id="audit-rows"><tr><td colspan="5" style="color:var(--muted)">No actions yet</td></tr></tbody></table></div>
+      <div class="audit-wrap hidden" id="audit-panel">
+        <table>
+          <colgroup>
+            <col style="width:19%">
+            <col style="width:15%">
+            <col style="width:24%">
+            <col style="width:22%">
+            <col style="width:20%">
+          </colgroup>
+          <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Status</th></tr></thead>
+          <tbody id="audit-rows"><tr><td colspan="5" style="color:var(--muted)">No actions yet</td></tr></tbody>
+        </table>
+      </div>
       <div class="audit-wrap hidden" id="maint-panel">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+        <div class="maint-grid">
           <div>
             <div class="label" style="margin-bottom:6px">Disk Breakdown</div>
             <table><thead><tr><th>Directory</th><th class="num">Size</th></tr></thead><tbody id="maint-disk"><tr><td colspan="2" style="color:var(--muted)">Loading...</td></tr></tbody></table>
@@ -110,15 +123,15 @@
           </div>
         </div>
         <div class="cfg-bar">
-          <div style="display:flex;align-items:center;gap:8px;font-size:12px">
+          <form id="cfg-form" class="cfg-form" novalidate>
             <span class="label">Alerts</span>
             <label>RAM % <input id="cfg-mem" type="number" min="10" max="99" value="85" class="cfg-input cfg-pct"></label>
             <label>Disk % <input id="cfg-disk" type="number" min="10" max="99" value="85" class="cfg-input cfg-pct"></label>
-            <input id="cfg-webhook" type="text" placeholder="https://alert.example.com/hook" class="cfg-input cfg-webhook">
+            <input id="cfg-webhook" type="url" placeholder="https://alert.example.com/hook" aria-label="Webhook URL" class="cfg-input cfg-webhook">
             <label>CD(s) <input id="cfg-cd" type="number" min="30" max="86400" value="300" class="cfg-input cfg-cd"></label>
-            <button class="btn" id="cfg-save">Save</button>
-          </div>
-          <div style="display:flex;align-items:center;gap:6px">
+            <button class="btn" id="cfg-save" type="submit">Save</button>
+          </form>
+          <div class="cfg-exports">
             <a class="btn" href="/api/export?type=metrics">Export Metrics CSV</a>
             <a class="btn" href="/api/export?type=audit">Export Audit CSV</a>
           </div>
@@ -126,10 +139,10 @@
         <div class="label" style="margin-bottom:6px">Cron Jobs (/etc/crontabs/root)</div>
         <pre class="log-box" id="maint-cron" style="min-height:80px;max-height:120px">Loading...</pre>
       </div>
+      <pre class="log-box hidden" id="cfg-content">Select a config file...</pre>
     </div>
   </div>
 </main>
-<pre class="log-box hidden" id="cfg-content">Select a config file...</pre>
 <div id="toast"></div>
 <script src="/static/app.js"></script>
 </body>
