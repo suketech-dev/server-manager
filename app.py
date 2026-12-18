@@ -1,4 +1,5 @@
 import base64
+from collections import deque
 import hmac
 import http.server
 import json
@@ -6,6 +7,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from urllib.parse import parse_qs, urlparse
 
 PORT = int(os.environ.get("PORT", "8000"))
@@ -13,12 +16,16 @@ AUTH_USER = os.environ.get("AUTH_USER", "admin")
 AUTH_PASS = os.environ.get("AUTH_PASS", "change-me-now")
 
 ALLOWED_SERVICES = ["sshd", "networking", "crond", "syslog", "server-studio"]
-PROTECTED_SERVICES = {"sshd", "server-studio"}  # ห้าม stop จากหน้าเว็บ
+PROTECTED_SERVICES = {"sshd", "server-studio"}
 ALLOWED_LOGS = {
     "server-studio.err": "/var/log/server-studio.err",
     "server-studio.log": "/var/log/server-studio.log",
     "messages": "/var/log/messages",
 }
+
+HISTORY_LOCK = threading.Lock()
+LOAD_HISTORY = deque(maxlen=30)
+MEM_HISTORY = deque(maxlen=30)
 
 def get_top_processes(limit=8):
     try:
@@ -71,6 +78,64 @@ def get_top_processes(limit=8):
     except Exception:
         return []
 
+def get_network_info():
+    interfaces = []
+    try:
+        res = subprocess.run(["ip", "-brief", "addr"], capture_output=True, text=True, timeout=2)
+        if res.returncode == 0 and res.stdout.strip():
+            for line in res.stdout.strip().splitlines():
+                parts = line.split()
+                if len(parts) >= 2:
+                    iface = parts[0]
+                    state = parts[1]
+                    addrs = [p for p in parts[2:] if "." in p or ":" in p]
+                    interfaces.append({"name": iface, "state": state, "addrs": ", ".join(addrs) or "-"})
+    except Exception:
+        pass
+
+    if not interfaces:
+        try:
+            res = subprocess.run(["ip", "addr"], capture_output=True, text=True, timeout=2)
+            cur = None
+            for line in res.stdout.splitlines():
+                if line and not line.startswith(" "):
+                    parts = line.split(":")
+                    if len(parts) >= 2:
+                        name = parts[1].strip().split("@")[0]
+                        state = "UP" if "UP" in line else "DOWN"
+                        cur = {"name": name, "state": state, "addrs": []}
+                        interfaces.append(cur)
+                elif cur and "inet " in line:
+                    ip = line.strip().split()[1]
+                    cur["addrs"].append(ip)
+            for item in interfaces:
+                item["addrs"] = ", ".join(item["addrs"]) or "-"
+        except Exception:
+            pass
+
+    ports = []
+    for cmd in (["netstat", "-tuln"], ["ss", "-tuln"]):
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
+            if res.returncode == 0 and res.stdout.strip():
+                for line in res.stdout.splitlines():
+                    line = line.strip()
+                    if not line or line.startswith(("Active", "Proto", "Netid")):
+                        continue
+                    parts = line.split()
+                    if len(parts) >= 4:
+                        proto = parts[0]
+                        local = parts[3] if cmd[0] == "netstat" else parts[4] if len(parts) >= 5 else parts[3]
+                        state = parts[5] if cmd[0] == "netstat" and len(parts) >= 6 else (parts[1] if cmd[0] == "ss" else "LISTEN")
+                        if proto.startswith(("tcp", "udp")):
+                            ports.append({"proto": proto, "local": local, "state": state})
+                if ports:
+                    break
+        except Exception:
+            continue
+
+    return {"interfaces": interfaces, "ports": ports[:15]}
+
 def get_system_stats():
     uptime = "-"
     try:
@@ -122,6 +187,12 @@ def get_system_stats():
             status = "unknown"
         services.append({"name": svc, "status": status, "protected": svc in PROTECTED_SERVICES})
 
+    with HISTORY_LOCK:
+        LOAD_HISTORY.append(round(load1, 2))
+        MEM_HISTORY.append(mem_pct)
+        load_hist = list(LOAD_HISTORY)
+        mem_hist = list(MEM_HISTORY)
+
     return {
         "hostname": os.uname().nodename,
         "uptime": uptime,
@@ -129,6 +200,7 @@ def get_system_stats():
         "load1": round(load1, 2),
         "mem": {"used": mem_used, "total": mem_total, "pct": mem_pct},
         "disk": {"used": disk_used, "total": disk_total, "pct": disk_pct},
+        "history": {"load": load_hist, "mem": mem_hist},
         "services": services,
         "processes": get_top_processes(8),
     }
@@ -157,6 +229,7 @@ HTML_PAGE = """<!DOCTYPE html>
     --bg: #f5f5f7; --surface: #ffffff; --surface-hover: #fafafa;
     --text: #111113; --muted: #6e6e73; --subtle: #8e8e93;
     --border: rgba(0,0,0,0.08); --bar-bg: #ececef; --bar-fill: #18181b;
+    --spark-stroke: #18181b; --spark-fill: rgba(24,24,27,0.08);
     --warn: #d97706; --danger: #dc2626; --ok: #16a34a; --ok-bg: rgba(22,163,74,0.10);
     --off: #71717a; --off-bg: rgba(113,113,122,0.10);
     --log-bg: #111113; --log-fg: #e4e4e7;
@@ -166,6 +239,7 @@ HTML_PAGE = """<!DOCTYPE html>
     --bg: #0c0c0e; --surface: #141417; --surface-hover: #1b1b20;
     --text: #f4f4f5; --muted: #a1a1aa; --subtle: #71717a;
     --border: rgba(255,255,255,0.09); --bar-bg: #27272a; --bar-fill: #f4f4f5;
+    --spark-stroke: #e4e4e7; --spark-fill: rgba(228,228,231,0.10);
     --ok: #22c55e; --ok-bg: rgba(34,197,94,0.14);
     --off: #a1a1aa; --off-bg: rgba(161,161,170,0.14);
     --log-bg: #09090b; --log-fg: #d4d4d8;
@@ -173,7 +247,7 @@ HTML_PAGE = """<!DOCTYPE html>
   }
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
   body { margin: 0; background: var(--bg); color: var(--text); padding: 28px 20px 64px; transition: background .2s, color .2s; -webkit-font-smoothing: antialiased; }
-  .wrap { max-width: 900px; margin: 0 auto; }
+  .wrap { max-width: 920px; margin: 0 auto; }
 
   header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: 12px; }
@@ -189,18 +263,21 @@ HTML_PAGE = """<!DOCTYPE html>
   .btn-icon:hover { background: var(--surface-hover); }
 
   .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
-  @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+  @media (max-width: 720px) { .grid, .grid-2 { grid-template-columns: 1fr; } }
 
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; box-shadow: var(--shadow); margin-bottom: 14px; }
-  .grid .card { margin-bottom: 0; }
+  .grid .card, .grid-2 .card { margin-bottom: 0; }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
   .label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
   .val { font-size: 26px; font-weight: 650; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1.15; }
-  .val.small { font-size: 21px; }
+  .val.small { font-size: 20px; }
   .sub { font-size: 12px; color: var(--subtle); margin-top: 6px; font-variant-numeric: tabular-nums; }
 
-  .bar { height: 7px; background: var(--bar-bg); border-radius: 999px; overflow: hidden; margin-top: 14px; }
+  .bar { height: 7px; background: var(--bar-bg); border-radius: 999px; overflow: hidden; margin-top: 12px; }
   .fill { height: 100%; background: var(--bar-fill); border-radius: 999px; transition: width .4s ease, background .3s ease; }
+
+  .spark { width: 100%; height: 34px; margin-top: 10px; display: block; }
 
   .svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin-top: 10px; }
   .svc-item { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
@@ -208,8 +285,8 @@ HTML_PAGE = """<!DOCTYPE html>
   .svc-name { font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
   .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; }
   .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-  .started { color: var(--ok); background: var(--ok-bg); }
-  .stopped, .unknown { color: var(--off); background: var(--off-bg); }
+  .started, .UP, .LISTEN { color: var(--ok); background: var(--ok-bg); }
+  .stopped, .unknown, .DOWN { color: var(--off); background: var(--off-bg); }
 
   .svc-actions { display: flex; gap: 6px; }
   .btn { font-size: 11.5px; font-weight: 500; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; }
@@ -220,16 +297,16 @@ HTML_PAGE = """<!DOCTYPE html>
   .table-wrap { overflow-x: auto; margin-top: 6px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th { text-align: left; font-size: 11px; color: var(--subtle); text-transform: uppercase; letter-spacing: 0.05em; padding: 8px 10px; border-bottom: 1px solid var(--border); font-weight: 600; }
-  td { padding: 10px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
   tbody tr:hover { background: var(--surface-hover); }
   tr:last-child td { border-bottom: none; }
   .num { text-align: right; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
   .pill-user { font-size: 11.5px; color: var(--muted); background: var(--bg); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border); }
 
   .log-controls { display: flex; align-items: center; gap: 8px; }
   select { font-size: 12px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
-  pre.log-box { margin: 10px 0 0; padding: 14px; border-radius: 10px; background: var(--log-bg); color: var(--log-fg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; border: 1px solid var(--border); }
+  pre.log-box { margin: 10px 0 0; padding: 14px; border-radius: 10px; background: var(--log-bg); color: var(--log-fg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; border: 1px solid var(--border); }
 
   #toast { position: fixed; right: 20px; bottom: 20px; background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,0.2); opacity: 0; transform: translateY(10px); pointer-events: none; transition: all .2s ease; z-index: 99; }
   #toast.show { opacity: 1; transform: translateY(0); }
@@ -242,7 +319,7 @@ HTML_PAGE = """<!DOCTYPE html>
       <div class="logo">AS</div>
       <div>
         <h1 id="host">codeos</h1>
-        <div class="subtitle"><span class="dot"></span><span>Live · Updated <span id="updated">--:--:--</span></span></div>
+        <div class="subtitle"><span class="dot"></span><span>Live · v1.3 · Updated <span id="updated">--:--:--</span></span></div>
       </div>
     </div>
     <div class="header-right">
@@ -255,20 +332,22 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="card">
       <div class="card-head"><span class="label">Load Average</span><span class="sub" style="margin:0">1m / 5m / 15m</span></div>
       <div class="val small" id="load">-</div>
-      <div class="sub">System CPU queue</div>
-      <div class="bar"><div class="fill" id="load-bar" style="width:0%"></div></div>
+      <div class="sub">System CPU trend</div>
+      <svg class="spark" id="spark-load" viewBox="0 0 100 30" preserveAspectRatio="none"></svg>
     </div>
     <div class="card">
       <div class="card-head"><span class="label">Memory (RAM)</span></div>
       <div class="val" id="mem-pct">-</div>
       <div class="sub" id="mem-sub">-</div>
       <div class="bar"><div class="fill" id="mem-bar" style="width:0%"></div></div>
+      <svg class="spark" id="spark-mem" viewBox="0 0 100 30" preserveAspectRatio="none"></svg>
     </div>
     <div class="card">
       <div class="card-head"><span class="label">Disk (/)</span></div>
       <div class="val" id="disk-pct">-</div>
       <div class="sub" id="disk-sub">-</div>
       <div class="bar"><div class="fill" id="disk-bar" style="width:0%"></div></div>
+      <div class="sub" style="margin-top:16px">Root filesystem usage</div>
     </div>
   </div>
 
@@ -280,6 +359,33 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="svc-grid" id="services"></div>
   </div>
 
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head" style="margin-bottom:2px">
+        <span class="label">Network Interfaces</span>
+        <button class="btn" id="net-refresh">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Interface</th><th>IP Address</th><th>State</th></tr></thead>
+          <tbody id="net-ifaces"><tr><td colspan="3" style="color:var(--muted)">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head" style="margin-bottom:2px">
+        <span class="label">Listening Ports</span>
+        <span class="sub" style="margin:0" id="port-count">-</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Proto</th><th>Local Address</th><th>State</th></tr></thead>
+          <tbody id="net-ports"><tr><td colspan="3" style="color:var(--muted)">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
   <div class="card">
     <div class="card-head" style="margin-bottom:2px">
       <span class="label">Top Processes</span>
@@ -288,14 +394,7 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="table-wrap">
       <table>
         <thead>
-          <tr>
-            <th>PID</th>
-            <th>Process</th>
-            <th>User</th>
-            <th class="num">RAM</th>
-            <th class="num">%MEM</th>
-            <th class="num">%CPU</th>
-          </tr>
+          <tr><th>PID</th><th>Process</th><th>User</th><th class="num">RAM</th><th class="num">%MEM</th><th class="num">%CPU</th></tr>
         </thead>
         <tbody id="processes">
           <tr><td colspan="6" style="color:var(--muted)">Loading...</td></tr>
@@ -354,6 +453,25 @@ function setBar(id, pct) {
   el.style.background = v >= 85 ? 'var(--danger)' : v >= 70 ? 'var(--warn)' : 'var(--bar-fill)';
 }
 
+function drawSpark(id, data, maxOverride) {
+  const svg = document.getElementById(id);
+  if (!svg || !data || data.length < 2) {
+    if (svg) svg.innerHTML = '';
+    return;
+  }
+  const max = maxOverride || Math.max(...data, 0.5);
+  const min = 0;
+  const pts = data.map((v, i) => {
+    const x = (i / (data.length - 1)) * 100;
+    const y = 28 - ((Math.min(v, max) - min) / (max - min || 1)) * 24;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const line = pts.join(' ');
+  const area = `0,30 ${line} 100,30`;
+  svg.innerHTML = `<polygon points="${area}" fill="var(--spark-fill)" />` +
+    `<polyline points="${line}" fill="none" stroke="var(--spark-stroke)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />`;
+}
+
 async function controlService(name, action) {
   if ((action === 'stop' || action === 'restart') && !confirm(`ยืนยันคำสั่ง ${action.toUpperCase()} สำหรับ service "${name}" ?`)) {
     return;
@@ -385,13 +503,17 @@ async function refresh() {
     document.getElementById('host').textContent = d.hostname;
     document.getElementById('uptime').textContent = d.uptime;
     document.getElementById('load').textContent = d.load;
-    setBar('load-bar', Math.min((d.load1 || 0) * 50, 100));
     document.getElementById('mem-pct').textContent = d.mem.pct + '%';
     document.getElementById('mem-sub').textContent = d.mem.used + ' MB used of ' + d.mem.total + ' MB';
     setBar('mem-bar', d.mem.pct);
     document.getElementById('disk-pct').textContent = d.disk.pct + '%';
     document.getElementById('disk-sub').textContent = d.disk.used + ' GB used of ' + d.disk.total + ' GB';
     setBar('disk-bar', d.disk.pct);
+
+    if (d.history) {
+      drawSpark('spark-load', d.history.load, Math.max(...d.history.load, 1.0));
+      drawSpark('spark-mem', d.history.mem, 100);
+    }
 
     const active = d.services.filter(s => s.status === 'started').length;
     document.getElementById('svc-summary').textContent = `${active} / ${d.services.length} running`;
@@ -429,6 +551,31 @@ async function refresh() {
   } catch (e) {}
 }
 
+async function loadNetwork() {
+  try {
+    const res = await fetch('/api/network');
+    if (!res.ok) return;
+    const d = await res.json();
+    document.getElementById('net-ifaces').innerHTML = (d.interfaces || []).map(i =>
+      `<tr>
+        <td class="mono"><strong>${escapeHtml(i.name)}</strong></td>
+        <td class="mono">${escapeHtml(i.addrs)}</td>
+        <td><span class="badge ${escapeHtml(i.state)}">${escapeHtml(i.state)}</span></td>
+      </tr>`
+    ).join('') || '<tr><td colspan="3" style="color:var(--muted)">No interfaces</td></tr>';
+
+    const ports = d.ports || [];
+    document.getElementById('port-count').textContent = `${ports.length} open`;
+    document.getElementById('net-ports').innerHTML = ports.map(p =>
+      `<tr>
+        <td class="mono">${escapeHtml(p.proto)}</td>
+        <td class="mono"><strong>${escapeHtml(p.local)}</strong></td>
+        <td><span class="badge ${escapeHtml(p.state)}">${escapeHtml(p.state)}</span></td>
+      </tr>`
+    ).join('') || '<tr><td colspan="3" style="color:var(--muted)">No listening ports</td></tr>';
+  } catch (e) {}
+}
+
 async function loadLog() {
   const key = document.getElementById('log-select').value;
   try {
@@ -442,12 +589,15 @@ async function loadLog() {
   }
 }
 
+document.getElementById('net-refresh').addEventListener('click', loadNetwork);
 document.getElementById('log-select').addEventListener('change', loadLog);
 document.getElementById('log-refresh').addEventListener('click', loadLog);
 
 refresh();
+loadNetwork();
 loadLog();
 setInterval(refresh, 3000);
+setInterval(loadNetwork, 15000);
 </script>
 </body>
 </html>"""
@@ -490,6 +640,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if parsed.path == "/api/stats":
             self._send_json(200, get_system_stats())
+        elif parsed.path == "/api/network":
+            self._send_json(200, get_network_info())
         elif parsed.path == "/api/logs":
             qs = parse_qs(parsed.query)
             key = qs.get("file", ["server-studio.err"])[0]
@@ -544,5 +696,5 @@ class Handler(http.server.BaseHTTPRequestHandler):
             sys.stderr.write("%s - %s\n" % (self.log_date_time_string(), fmt % args))
 
 if __name__ == "__main__":
-    print(f"Server Studio (v1.2 Production) running on http://0.0.0.0:{PORT}", flush=True)
+    print(f"Server Studio (v1.3 Production) running on http://0.0.0.0:{PORT}", flush=True)
     http.server.ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
