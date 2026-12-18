@@ -4,77 +4,296 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sign in · Alpine Server Studio</title>
-<link rel="stylesheet" href="/static/style.css">
 <style>
-  body { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
-  .login-card { width: 100%; max-width: 360px; padding: 28px 26px; }
-  .login-head { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
-  .field { margin-bottom: 14px; }
-  .field label { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.05em; }
-  .field input { width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 13.5px; }
-  .field input:focus { border-color: var(--subtle); outline: none; }
-  .btn-primary { width: 100%; padding: 10px; border-radius: 8px; border: none; background: var(--text); color: var(--bg); font-size: 13.5px; font-weight: 600; cursor: pointer; margin-top: 6px; transition: opacity .15s; }
-  .btn-primary:hover { opacity: 0.88; }
-  .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
-  .err { display: none; margin-bottom: 14px; padding: 9px 12px; border-radius: 8px; background: var(--danger-bg); color: var(--danger); font-size: 12.5px; border: 1px solid rgba(220,38,38,0.25); }
+:root {
+  --sysbar-bg: #1d1d1d;
+  --sysbar-fg: #f5f5f5;
+  --bg-top: #2c001e;
+  --bg-mid: #3a0f2c;
+  --bg-bot: #1a0012;
+  --card-bg: #ffffff;
+  --card-border: #e0dbd7;
+  --fg: #222222;
+  --muted: #5a5a5a;
+  --input-bg: #fafafa;
+  --input-border: #c6c0bb;
+  --accent: #e95420;
+  --accent-hover: #d44616;
+  --danger-bg: #fce8ea;
+  --danger-fg: #b41528;
+  --danger-border: #e8a2aa;
+  --font-sans: "Ubuntu", "Cantarell", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", sans-serif;
+}
+
+[data-theme="dark"] {
+  --card-bg: #262626;
+  --card-border: #3f3f3f;
+  --fg: #f2f2f2;
+  --muted: #b5b5b5;
+  --input-bg: #1d1d1d;
+  --input-border: #525252;
+  --danger-bg: #3f181d;
+  --danger-fg: #ff8b95;
+  --danger-border: #7a2f37;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; }
+body {
+  font-family: var(--font-sans);
+  color: var(--fg);
+  background:
+    radial-gradient(circle at 20% 20%, rgba(233, 84, 32, 0.28), transparent 42%),
+    radial-gradient(circle at 82% 78%, rgba(119, 33, 111, 0.45), transparent 46%),
+    linear-gradient(150deg, var(--bg-top) 0%, var(--bg-mid) 52%, var(--bg-bot) 100%);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.sys-bar {
+  height: 32px;
+  background: var(--sysbar-bg);
+  color: var(--sysbar-fg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  font-size: 11px;
+}
+.sys-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.app-dot {
+  width: 18px; height: 18px; border-radius: 5px;
+  background: var(--accent); color: #fff;
+  display: grid; place-items: center;
+  font-size: 9px; font-weight: 700;
+}
+.sys-btn {
+  height: 22px; padding: 0 10px;
+  border: none; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--sysbar-fg);
+  font-size: 11px; cursor: pointer;
+}
+.sys-btn:hover { background: rgba(255, 255, 255, 0.22); }
+
+.stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 28px 26px 24px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 20px;
+}
+.avatar {
+  width: 56px; height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #e95420 0%, #c74115 100%);
+  color: #fff;
+  display: grid; place-items: center;
+  font-size: 20px; font-weight: 700;
+  margin-bottom: 12px;
+  box-shadow: 0 6px 18px rgba(233, 84, 32, 0.35);
+}
+.head h1 { margin: 0; font-size: 19px; font-weight: 700; }
+.head p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+
+.error-box {
+  display: none;
+  margin-bottom: 14px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  font-size: 12px;
+  font-weight: 500;
+}
+.error-box.show { display: block; }
+
+.field { margin-bottom: 14px; }
+label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.input-wrap { position: relative; display: flex; align-items: center; }
+input[type="text"], input[type="password"] {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--input-border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+.pw-input { padding-right: 54px !important; }
+.pw-toggle {
+  position: absolute;
+  right: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pw-toggle:hover { background: rgba(128, 128, 128, 0.14); color: var(--fg); }
+
+.submit-btn {
+  width: 100%;
+  height: 40px;
+  margin-top: 6px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+.submit-btn:hover:not(:disabled) { background: var(--accent-hover); }
+.submit-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.foot {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+button:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .submit-btn { transition: none !important; }
+}
 </style>
 </head>
 <body>
-<div class="card login-card">
-  <div class="login-head">
-    <div class="logo">AS</div>
-    <div>
-      <h1>Alpine Server Studio</h1>
-      <div class="subtitle">Sign in to console · v2.3.0</div>
-    </div>
+<header class="sys-bar">
+  <div class="sys-brand">
+    <span class="app-dot" aria-hidden="true">AS</span>
+    <span>Alpine Server Studio · v2.4.0</span>
   </div>
-  <div id="err" class="err"></div>
-  <form id="login-form">
-    <div class="field">
-      <label for="username">Username</label>
-      <input id="username" type="text" autocomplete="username" value="admin" required autofocus>
+  <button class="sys-btn" id="theme-toggle" type="button" aria-label="สลับโหมดสว่าง/มืด">◐ Theme</button>
+</header>
+
+<main class="stage">
+  <section class="login-card" aria-labelledby="login-title">
+    <div class="head">
+      <div class="avatar" aria-hidden="true">AS</div>
+      <h1 id="login-title">Sign in</h1>
+      <p>Enter your server console credentials</p>
     </div>
-    <div class="field">
-      <label for="password">Password</label>
-      <input id="password" type="password" autocomplete="current-password" required>
-    </div>
-    <button class="btn-primary" id="submit-btn" type="submit">Sign In</button>
-  </form>
-</div>
+
+    <div class="error-box" id="error-box" role="alert" aria-live="polite"></div>
+
+    <form id="login-form" novalidate>
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username" autofocus required placeholder="admin">
+      </div>
+
+      <div class="field">
+        <label for="password">Password</label>
+        <div class="input-wrap">
+          <input id="password" name="password" class="pw-input" type="password" autocomplete="current-password" required placeholder="••••••••">
+          <button class="pw-toggle" id="pw-toggle" type="button" aria-label="แสดงหรือซ่อนรหัสผ่าน">Show</button>
+        </div>
+      </div>
+
+      <button class="submit-btn" id="submit-btn" type="submit">Sign in</button>
+    </form>
+
+    <div class="foot">Protected by HTTPS session cookie &amp; rate limiting</div>
+  </section>
+</main>
+
 <script>
-const savedTheme = localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-document.documentElement.setAttribute('data-theme', savedTheme);
+const root = document.documentElement;
+const saved = localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+root.setAttribute('data-theme', saved);
+document.getElementById('theme-toggle').addEventListener('click', () => {
+  const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
+  localStorage.setItem('theme', next);
+});
+
+const pwInput = document.getElementById('password');
+const pwToggle = document.getElementById('pw-toggle');
+pwToggle.addEventListener('click', () => {
+  const show = pwInput.type === 'password';
+  pwInput.type = show ? 'text' : 'password';
+  pwToggle.textContent = show ? 'Hide' : 'Show';
+  pwInput.focus();
+});
+
+const errBox = document.getElementById('error-box');
+const submitBtn = document.getElementById('submit-btn');
+function showError(msg) {
+  errBox.textContent = msg;
+  errBox.classList.add('show');
+}
 
 document.getElementById('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const btn = document.getElementById('submit-btn');
-  const err = document.getElementById('err');
-  err.style.display = 'none';
-  btn.disabled = true;
-  btn.textContent = 'Signing in...';
+  errBox.classList.remove('show');
+  const username = document.getElementById('username').value.trim();
+  const password = pwInput.value;
+  if (!username || !password) {
+    showError('กรุณากรอกทั้ง Username และ Password');
+    return;
+  }
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Signing in...';
   try {
     const res = await fetch('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: document.getElementById('username').value.trim(),
-        password: document.getElementById('password').value
-      })
+      body: JSON.stringify({ username, password }),
     });
-    const d = await res.json();
+    const ct = res.headers.get('content-type') || '';
+    const data = ct.includes('application/json') ? await res.json().catch(() => ({})) : {};
     if (res.ok) {
       window.location.href = '/';
-    } else {
-      err.textContent = d.error || 'Login failed';
-      err.style.display = 'block';
-      btn.disabled = false;
-      btn.textContent = 'Sign In';
+      return;
     }
-  } catch (ex) {
-    err.textContent = 'Connection error';
-    err.style.display = 'block';
-    btn.disabled = false;
-    btn.textContent = 'Sign In';
+    showError(data.error || (res.status === 429 ? 'พยายามเข้าสู่ระบบผิดบ่อยเกินไป กรุณารอสักครู่' : `เข้าสู่ระบบไม่สำเร็จ (HTTP ${res.status})`));
+    pwInput.select();
+  } catch (err) {
+    showError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Sign in';
   }
 });
 </script>
