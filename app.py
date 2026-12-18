@@ -234,6 +234,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, metrics.get_maintenance_info())
         elif parsed.path == "/api/settings":
             self._send_json(200, storage.get_settings())
+        elif parsed.path == "/api/config":
+            qs = parse_qs(parsed.query)
+            key = qs.get("file", ["hosts"])[0]
+            content, err = metrics.read_config_file(key)
+            if err:
+                self._send_json(400, {"error": err})
+            else:
+                storage.record_audit(actor, "config:view", key, "ok")
+                self._send_json(200, {"file": key, "content": content})
         elif parsed.path == "/api/export":
             qs = parse_qs(parsed.query)
             kind = qs.get("type", ["metrics"])[0]

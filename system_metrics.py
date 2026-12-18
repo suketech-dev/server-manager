@@ -142,11 +142,12 @@ def get_system_stats():
         services.append({"name": svc, "status": status, "protected": svc in PROTECTED_SERVICES})
     storage.record_metric(load1, mem_pct)
     history = storage.get_metric_history(40)
+    cfg = storage.get_settings()
     alerts = []
-    if mem_pct >= 85:
-        alerts.append(f"High RAM usage: {mem_pct}% ({mem_used} / {mem_total} MB)")
-    if disk_pct >= 85:
-        alerts.append(f"High Disk usage: {disk_pct}% ({disk_used} / {disk_total} GB)")
+    if mem_pct >= cfg["mem_alert_pct"]:
+        alerts.append(f"High RAM usage: {mem_pct}% >= {cfg['mem_alert_pct']}% ({mem_used} / {mem_total} MB)")
+    if disk_pct >= cfg["disk_alert_pct"]:
+        alerts.append(f"High Disk usage: {disk_pct}% >= {cfg['disk_alert_pct']}% ({disk_used} / {disk_total} GB)")
     return {
         "hostname": os.uname().nodename, "uptime": uptime, "load": load_str, "load1": round(load1, 2),
         "mem": {"used": mem_used, "total": mem_total, "pct": mem_pct},
@@ -164,6 +165,29 @@ def tail_log(log_key, lines=150):
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             content = f.readlines()[-lines:]
         return "".join(content) if content else "(Log file is empty)", None
+    except Exception as e:
+        return None, str(e)
+
+
+ALLOWED_CONFIGS = {
+    "hosts": "/etc/hosts",
+    "resolv.conf": "/etc/resolv.conf",
+    "interfaces": "/etc/network/interfaces",
+    "caddyfile": "/etc/caddy/Caddyfile",
+}
+
+def read_config_file(key, max_bytes=65536):
+    path = ALLOWED_CONFIGS.get(key)
+    if not path:
+        return None, "Invalid config file"
+    if not os.path.exists(path):
+        return f"(File not found: {path})", None
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            content = f.read(max_bytes)
+        if os.path.getsize(path) > max_bytes:
+            content += "\n... (truncated)"
+        return content, None
     except Exception as e:
         return None, str(e)
 

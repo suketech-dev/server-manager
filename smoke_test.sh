@@ -4,6 +4,9 @@ BASE="http://127.0.0.1:8000"
 USER="${AUTH_USER:-admin}"
 PASS="${AUTH_PASS:-}"
 
+echo "0) Syntax check (py_compile)..."
+python3 -m py_compile app.py system_metrics.py storage.py && echo "   OK"
+
 echo "1) Checking /healthz (HTTP local)..."
 curl -sf "$BASE/healthz" | grep -q '"ok"' && echo "   OK"
 
@@ -16,7 +19,7 @@ CODE=$(curl -ks -o /dev/null -w "%{http_code}" "https://192.168.64.2/api/stats")
 
 if [ -n "$PASS" ]; then
   echo "4) Checking authenticated endpoints via HTTPS..."
-  for ep in /api/stats /api/network /api/audit /api/maintenance; do
+  for ep in /api/stats /api/network /api/audit /api/maintenance /api/settings "/api/export?type=metrics" "/api/config?file=hosts"; do
     CODE=$(curl -ks -u "$USER:$PASS" -o /dev/null -w "%{http_code}" "https://192.168.64.2$ep")
     [ "$CODE" = "200" ] && echo "   OK $ep (200)" || { echo "   FAIL $ep ($CODE)"; exit 1; }
   done

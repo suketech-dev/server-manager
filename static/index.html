@@ -13,7 +13,7 @@
       <div class="logo">AS</div>
       <div>
         <h1 id="host">codeos</h1>
-        <div class="subtitle"><span class="dot"></span><span>Live Console · v2.1.1 · Updated <span id="updated">--:--:--</span></span></div>
+        <div class="subtitle"><span class="dot"></span><span>Live Console · v2.3.0 · Updated <span id="updated">--:--:--</span></span></div>
       </div>
     </div>
     <div class="header-right">
@@ -68,6 +68,7 @@
           <button class="tab-btn active" id="tab-logs">Live Logs</button>
           <button class="tab-btn" id="tab-audit">Audit Trail</button>
           <button class="tab-btn" id="tab-maint">Maintenance</button>
+          <button class="tab-btn" id="tab-config">Config</button>
         </div>
         <div class="log-controls" id="log-toolbar">
           <input class="filter-input" id="log-filter" type="text" placeholder="Filter logs...">
@@ -76,6 +77,15 @@
         </div>
         <div class="log-controls hidden" id="audit-toolbar"><button class="btn" id="audit-refresh">Refresh</button></div>
         <div class="log-controls hidden" id="maint-toolbar"><button class="btn" id="maint-refresh">Refresh</button></div>
+        <div class="log-controls hidden" id="cfg-toolbar">
+          <select id="cfg-select">
+            <option value="hosts">/etc/hosts</option>
+            <option value="resolv.conf">/etc/resolv.conf</option>
+            <option value="interfaces">/etc/network/interfaces</option>
+            <option value="caddyfile">/etc/caddy/Caddyfile</option>
+          </select>
+          <button class="btn" id="cfg-refresh">Refresh</button>
+        </div>
       </div>
       <pre class="log-box" id="log-content">Loading log...</pre>
       <div class="audit-wrap hidden" id="audit-panel"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Status</th></tr></thead><tbody id="audit-rows"><tr><td colspan="5" style="color:var(--muted)">No actions yet</td></tr></tbody></table></div>
@@ -90,12 +100,25 @@
             <pre class="log-box" id="maint-apk" style="min-height:110px;max-height:140px">Checking...</pre>
           </div>
         </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin-bottom:12px;border:1px solid var(--border);border-radius:9px;background:var(--bg)">
+          <div style="display:flex;align-items:center;gap:8px;font-size:12px">
+            <span class="label">Alerts</span>
+            <label>RAM % <input id="cfg-mem" type="number" min="10" max="99" value="85" style="width:54px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)"></label>
+            <label>Disk % <input id="cfg-disk" type="number" min="10" max="99" value="85" style="width:54px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)"></label>
+            <button class="btn" id="cfg-save">Save</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <a class="btn" href="/api/export?type=metrics">Export Metrics CSV</a>
+            <a class="btn" href="/api/export?type=audit">Export Audit CSV</a>
+          </div>
+        </div>
         <div class="label" style="margin-bottom:6px">Cron Jobs (/etc/crontabs/root)</div>
         <pre class="log-box" id="maint-cron" style="min-height:80px;max-height:120px">Loading...</pre>
       </div>
     </div>
   </div>
 </main>
+<pre class="log-box hidden" id="cfg-content">Select a config file...</pre>
 <div id="toast"></div>
 <script src="/static/app.js"></script>
 </body>
