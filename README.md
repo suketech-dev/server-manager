@@ -1,25 +1,27 @@
-# Alpine Server Studio (v2.1.1)
+# Alpine Server Studio (v2.4.0)
 
 Lightweight, zero-dependency server management console for Alpine Linux (OpenRC) built with Python 3 Standard Library, SQLite, and Vanilla HTML/CSS/JS behind Caddy HTTPS Reverse Proxy.
 
 ## Features
 - **Live System Telemetry:** Load Average, RAM, Disk, and persistent SQLite (`studio.db`) Sparklines.
-- **Process & Service Control:** Manage OpenRC services (`start`/`stop`/`restart`) and terminate processes (`SIGTERM`) with protected system guards.
+- **Process & Service Control:** Manage OpenRC services (`start`/`stop`/`restart`) and terminate processes (`SIGTERM`) with protected system guards and event-delegated UI actions.
 - **Network & Logs:** Interfaces, listening ports, and Live Log Viewer with real-time search filter.
-- **Audit Trail & Maintenance:** SQLite action audit log, APK update checker, disk breakdown, and root cron viewer.
-- **Security Hardened (v2.1.1):**
+- **Audit Trail & Filters (v2.4.0):** SQLite action audit log with status/action filters, debounced search, clear button, and inline detail view.
+- **Maintenance & Alert Settings (v2.4.0):** APK update checker, disk breakdown, root cron viewer, configurable RAM/Disk thresholds, and webhook alerts with cooldown (`30–86400s`).
+- **Read-Only Config Viewer & Shortcuts (v2.3.0):** Allowlisted config viewer (`/etc/hosts`, `/etc/resolv.conf`, `/etc/network/interfaces`, `/etc/caddy/Caddyfile`) and keyboard shortcuts (`1–4` tabs, `/` filter, `r` refresh, `d` theme, `?` help).
+- **CSV Export & Backup Integrity (v2.2.0–v2.4.0):** Formula-injection-safe CSV exports (`metrics`, `audit`) and config backups with `sha256` checksum and automatic `AUTH_PASS` redaction.
+- **Security Hardened:**
   - Custom `/login` page with `HttpOnly; SameSite=Lax; Secure` session cookies (12h TTL)
   - Brute-force rate limiter (5 failed attempts / 5 min)
   - Server-side `/proc/<pid>/comm` verification before `SIGTERM`
-  - Automatic `AUTH_PASS` redaction in `/api/backup`
-  - 16 KB request body limit, global error guard, and security headers
+  - Strict JSON object/type validation, 16 KB request body limit, global error guard, and security headers
 
 ## Project Structure
 - `app.py` — HTTP Server, Session/Basic Auth, Rate Limiter, API Router, Global Error Guard
-- `system_metrics.py` — System telemetry, OpenRC, Network, Maintenance, and Backup
-- `storage.py` — SQLite WAL persistence (`studio.db`) for metrics and audit logs
+- `system_metrics.py` — System telemetry, OpenRC, Network, Maintenance, Config Viewer, and Backup (`sha256` + secret redaction)
+- `storage.py` — SQLite WAL persistence (`studio.db`) for metrics, settings, and audit logs
 - `static/` — Frontend (`index.html`, `login.html`, `style.css`, `app.js`)
-- `smoke_test.sh` — Automated health and endpoint verification
+- `smoke_test.sh` — Automated syntax, DOM/backend contract, security, and API endpoint verification
 
 ## Quick Start (< 5 Minutes)
 
@@ -57,9 +59,13 @@ All `/api/*` endpoints (except `/api/login` and `/api/logout`) require a valid S
 | `GET` | `/api/stats` | CPU load, RAM, Disk, history, OpenRC services, top processes |
 | `GET` | `/api/network` | Network interfaces and listening ports |
 | `GET` | `/api/logs?file=...` | Tail last 150 lines (`server-studio.err`, `server-studio.log`, `messages`) |
-| `GET` | `/api/audit` | Last 30 audit log entries |
+| `GET` | `/api/audit` | Audit log entries (supports `limit`, `status`, `action`) |
 | `GET` | `/api/maintenance` | APK updates, disk breakdown, root cron jobs |
-| `GET` | `/api/backup` | Download config backup (`AUTH_PASS` redacted) |
+| `GET` | `/api/settings` | Read alert thresholds, webhook URL, and cooldown |
+| `POST` | `/api/settings` | Update alert thresholds, webhook URL, and cooldown |
+| `GET` | `/api/config?file=...` | Read allowlisted config file (read-only) |
+| `GET` | `/api/export?type=...` | Export `metrics` or `audit` as CSV |
+| `GET` | `/api/backup` | Download config backup (`AUTH_PASS` redacted, `sha256` included) |
 | `POST` | `/api/service` | Run `start` / `stop` / `restart` on allowed OpenRC services |
 | `POST` | `/api/process/kill` | Send `SIGTERM` to `{"pid": <int>}` (verified via `/proc/<pid>/comm`) |
 
