@@ -79,7 +79,15 @@ def get_settings(force_db=False):
             for r in rows:
                 if r["key"] in result:
                     try:
-                        result[r["key"]] = _parse_pct(r["value"], result[r["key"]])
+                        k = r["key"]
+                        v = r["value"]
+                        if k in ("mem_alert_pct", "disk_alert_pct"):
+                            result[k] = _parse_pct(v, result[k])
+                        elif k == "webhook_cooldown_sec":
+                            n = int(float(v))
+                            result[k] = max(30, min(86400, n))
+                        elif k == "webhook_url":
+                            result[k] = str(v or "").strip()
                     except ValueError:
                         pass
         finally:
@@ -119,7 +127,7 @@ def save_settings(settings_or_mem, disk_alert_pct=None, webhook_url=None, webhoo
         "webhook_cooldown_sec": _check_int_range(cd_val, "webhook_cooldown_sec", 30, 86400),
     }
     with DB_LOCK:
-        conn = _conn()
+        conn = _connect()
         try:
             for k, v in clean.items():
                 conn.execute(

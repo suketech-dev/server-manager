@@ -54,13 +54,13 @@ def _record_auth_fail(ip, actor="unknown"):
     now = time.time()
     blocked_now = False
     with RATE_LOCK:
-        hits = [t for t in FAILED_AUTH.get(ip, []) if now - t < RATE_WINDOW]
+        hits = [t for t in FAILED_AUTH.get(ip, []) if now - t < AUTH_WINDOW_SEC]
         hits.append(now)
         FAILED_AUTH[ip] = hits
         if len(hits) >= MAX_AUTH_FAILS:
             blocked_now = True
         # ล้าง IP เก่าที่หมดหน้าต่างเวลาแล้วกัน memory leak
-        stale_ips = [k for k, v in FAILED_AUTH.items() if not v or now - v[-1] >= RATE_WINDOW]
+        stale_ips = [k for k, v in FAILED_AUTH.items() if not v or now - v[-1] >= AUTH_WINDOW_SEC]
         for k in stale_ips[:64]:
             FAILED_AUTH.pop(k, None)
     if blocked_now:
@@ -337,7 +337,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             user = _get_session_user(token) or "unknown"
             _delete_session(token)
             storage.record_audit(user, "auth:logout", self._client_ip(), "ok")
-            self._send_json(200, {"ok": True}, {"Set-Cookie": f"{SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"})
+            secure_flag = "; Secure" if self.headers.get("X-Forwarded-Proto", "").lower() == "https" else ""
+            self._send_json(200, {"ok": True}, {"Set-Cookie": f"{SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{secure_flag}"})
             return
 
         actor = self._authenticate(is_api=True)

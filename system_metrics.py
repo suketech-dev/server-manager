@@ -259,18 +259,17 @@ def get_maintenance_info():
 
 def validate_webhook_url(url):
     if url is None:
-        return ""
+        return True, ""
     if not isinstance(url, str):
-        raise ValueError("webhook_url must be a string")
+        return False, "webhook_url must be a string"
     u = url.strip()
     if not u:
-        return ""
+        return True, ""
     from urllib.parse import urlparse
     parsed = urlparse(u)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        raise ValueError("webhook_url must start with http:// or https://")
-    return u
-
+        return False, "webhook_url must start with http:// or https://"
+    return True, ""
 
 def get_process_comm(pid):
     try:

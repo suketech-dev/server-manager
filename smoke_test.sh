@@ -189,3 +189,37 @@ if [ "$FAIL" -ne 0 ]; then
   exit 1
 fi
 echo "All smoke tests passed."
+
+if [ -n "$PASS" ]; then
+  echo "12) Checking wrong-password login returns 401 (not 500)..."
+  BAD_LOGIN=$(curl -ks -H "Content-Type: application/json" \
+    -d "{\"username\":\"$USER\",\"password\":\"__wrong_pw_test__\"}" \
+    -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/login")
+  case "$BAD_LOGIN" in
+    401|429) echo "   OK wrong login -> $BAD_LOGIN" ;;
+    *) echo "   FAIL wrong login expected 401/429 got $BAD_LOGIN"; exit 1 ;;
+  esac
+
+  echo "13) Checking logout Set-Cookie includes Secure flag..."
+  LO_HDR=$(curl -ks -D - -o /dev/null -X POST "$HTTPS_BASE/api/logout")
+  echo "$LO_HDR" | grep -iq '^set-cookie:.*studio_session=.*secure' \
+    && echo "   OK logout cookie has Secure" \
+    || { echo "   FAIL logout cookie missing Secure"; exit 1; }
+
+  echo "14) Checking valid POST /api/settings round-trip (restores original)..."
+  ORIG_CFG=$(curl -ks -u "$USER:$PASS" "$HTTPS_BASE/api/settings")
+  SAVE_CODE=$(curl -ks -u "$USER:$PASS" -X POST -H "Content-Type: application/json" \
+    -d '{"mem_alert_pct":85,"disk_alert_pct":85,"webhook_url":"https://example.com/hook","webhook_cooldown_sec":300}' \
+    -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/settings")
+  [ "$SAVE_CODE" = "200" ] || { echo "   FAIL valid POST /api/settings got $SAVE_CODE"; exit 1; }
+  READ_BACK=$(curl -ks -u "$USER:$PASS" "$HTTPS_BASE/api/settings")
+  echo "$READ_BACK" | grep -q '"webhook_url": "https://example.com/hook"' || echo "$READ_BACK" | grep -q '"webhook_url":"https://example.com/hook"' \
+    && echo "   OK webhook_url persisted" \
+    || { echo "   FAIL webhook_url not persisted: $READ_BACK"; exit 1; }
+  echo "$READ_BACK" | grep -qE '"webhook_cooldown_sec":[[:space:]]*300' \
+    && echo "   OK webhook_cooldown_sec=300 (not clamped to 99)" \
+    || { echo "   FAIL webhook_cooldown_sec clamped: $READ_BACK"; exit 1; }
+  # restore original settings
+  curl -ks -u "$USER:$PASS" -X POST -H "Content-Type: application/json" -d "$ORIG_CFG" -o /dev/null "$HTTPS_BASE/api/settings"
+  echo "   OK restored original settings"
+fi
