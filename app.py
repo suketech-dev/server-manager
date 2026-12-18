@@ -1,4 +1,6 @@
 import base64
+import csv
+import io
 import hmac
 from http.cookies import SimpleCookie
 import http.server
@@ -84,6 +86,15 @@ def _delete_session(token):
     if token:
         with SESSION_LOCK:
             SESSIONS.pop(token, None)
+
+def _sanitize_csv_cell(val):
+    s = "" if val is None else str(val)
+    if s.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + s
+    return s
+
+def _sanitize_csv_rows(rows, fields):
+    return [{k: _sanitize_csv_cell(r.get(k, "")) for k in fields} for r in rows]
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def _client_ip(self):
@@ -221,6 +232,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"items": storage.get_audit_logs(30)})
         elif parsed.path == "/api/maintenance":
             self._send_json(200, metrics.get_maintenance_info())
+        elif parsed.path == "/api/settings":
+            self._send_json(200, storage.get_settings())
+        elif parsed.path == "/api/export":
+            qs = parse_qs(parsed.query)
+            kind = qs.get("type", ["metrics"])[0]
+            buf = io.StringIO()
+            if kind == "metrics":
+                rows = storage.get_metrics_raw(500)
+                w = csv.DictWriter(buf, fieldnames=["time", "load1", "mem_pct"])
+                w.writeheader()
+                w.writerows(_sanitize_csv_rows(rows, ["time", "load1", "mem_pct"]))
+                fname = "server-studio-metrics.csv"
+            elif kind == "audit":
+                rows = storage.get_audit_logs(200)
+                w = csv.DictWriter(buf, fieldnames=["time", "actor", "action", "target", "status", "detail"])
+                w.writeheader()
+                w.writerows(_sanitize_csv_rows(rows, ["time", "actor", "action", "target", "status", "detail"]))
+                fname = "server-studio-audit.csv"
+            else:
+                self._send_json(400, {"error": "Invalid export type"})
+                return
+            storage.record_audit(actor, "export:csv", kind, "ok")
+            data = buf.getvalue().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self._send_security_headers(is_api=True)
+            self.end_headers()
+            self.wfile.write(data)
         elif parsed.path == "/api/backup":
             storage.record_audit(actor, "backup", "config", "ok")
             self._send_json(200, metrics.build_backup_payload(BASE_DIR), {"Content-Disposition": 'attachment; filename="server-studio-backup.json"'})
@@ -282,6 +322,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if body is None:
             return
 
+        if parsed.path == "/api/settings":
+            try:
+                saved = storage.save_settings(body.get("mem_alert_pct", 85), body.get("disk_alert_pct", 85))
+                storage.record_audit(actor, "settings:update", "alerts", "ok", f"RAM>={saved['mem_alert_pct']}% Disk>={saved['disk_alert_pct']}%")
+                self._send_json(200, saved)
+            except Exception as e:
+                self._send_json(400, {"error": str(e)})
+            return
         if parsed.path == "/api/service":
             name, action = body.get("name"), body.get("action")
             if name not in metrics.ALLOWED_SERVICES or action not in ("start", "stop", "restart"):
@@ -334,5 +382,5 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     storage.init_db()
-    print(f"Server Studio (v2.1.1 Hardened) running on http://{HOST}:{PORT}", flush=True)
+    print(f"Server Studio (v2.2.0 Alerts + CSV) running on http://{HOST}:{PORT}", flush=True)
     http.server.ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
