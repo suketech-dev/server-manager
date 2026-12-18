@@ -231,3 +231,11 @@ if [ -n "$PASS" ]; then
     -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/settings")
   [ "$SSRF_CODE" = "400" ] && echo "   OK SSRF blocked (400)" || { echo "   FAIL SSRF expected 400 got $SSRF_CODE"; exit 1; }
 fi
+
+if [ -n "$PASS" ]; then
+  echo "16) Checking /api/metrics/history (1h -> 200, invalid -> 400)..."
+  H_OK=$(curl -ks -u "$USER:$PASS" -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/metrics/history?range=1h")
+  [ "$H_OK" = "200" ] && echo "   OK /api/metrics/history?range=1h (200)" || { echo "   FAIL history 1h got $H_OK"; exit 1; }
+  H_BAD=$(curl -ks -u "$USER:$PASS" -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/metrics/history?range=999d")
+  [ "$H_BAD" = "400" ] && echo "   OK invalid range blocked (400)" || { echo "   FAIL invalid range expected 400 got $H_BAD"; exit 1; }
+fi

@@ -249,6 +249,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._serve_static(fname, ctype)
         elif parsed.path == "/api/stats":
             self._send_json(200, metrics.get_system_stats())
+        elif parsed.path == "/api/metrics/history":
+            qs = parse_qs(parsed.query)
+            rng = qs.get("range", ["1h"])[0].strip().lower()
+            try:
+                self._send_json(200, storage.get_metrics_timeseries(rng))
+            except ValueError as e:
+                self._send_json(400, {"error": str(e)})
         elif parsed.path == "/api/network":
             self._send_json(200, metrics.get_network_info())
         elif parsed.path == "/api/audit":
@@ -386,7 +393,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload = {
                 "event": "test",
                 "hostname": os.uname().nodename,
-                "message": "Alpine Server Studio v2.5.1 test webhook",
+                "message": "Alpine Server Studio v2.6.0 test webhook",
             }
             ok, detail = metrics.send_webhook_payload(url, payload, timeout=5)
             status_lbl = "ok" if ok else ("blocked" if str(detail).startswith("blocked:") else "error")

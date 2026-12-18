@@ -51,6 +51,9 @@ def init_db():
                 )
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_metrics_ts ON metrics(ts);")
+            cols = [r["name"] for r in conn.execute("PRAGMA table_info(metrics)").fetchall()]
+            if "disk_pct" not in cols:
+                conn.execute("ALTER TABLE metrics ADD COLUMN disk_pct REAL")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -149,21 +152,26 @@ def save_settings(settings_or_mem, disk_alert_pct=None, webhook_url=None, webhoo
     return dict(clean)
 
 
-def record_metric(load1, mem_pct):
+def record_metric(load1, mem_pct, disk_pct=None):
     global _LAST_METRIC_TS
     now = time.time()
-    if now - _LAST_METRIC_TS < 10:
-        return
-    _LAST_METRIC_TS = now
     cutoff = int(now) - 86400
+    d_val = float(disk_pct) if disk_pct is not None else None
     with DB_LOCK:
+        if now - _LAST_METRIC_TS < 10:
+            return
+        _LAST_METRIC_TS = now
         conn = _connect()
         try:
-            conn.execute("INSERT INTO metrics (ts, load1, mem_pct) VALUES (?, ?, ?)", (int(now), float(load1), float(mem_pct)))
+            conn.execute(
+                "INSERT INTO metrics (ts, load1, mem_pct, disk_pct) VALUES (?, ?, ?, ?)",
+                (int(now), float(load1), float(mem_pct), d_val),
+            )
             conn.execute("DELETE FROM metrics WHERE ts < ?", (cutoff,))
             conn.commit()
         finally:
             conn.close()
+
 
 def get_metric_history(limit=40):
     with DB_LOCK:
@@ -239,3 +247,94 @@ def get_audit_logs(limit=30, action="", status=""):
         }
         for r in rows
     ]
+
+HISTORY_RANGES = {
+    "1h": (3600, 30),
+    "6h": (21600, 180),
+    "24h": (86400, 600),
+}
+
+
+def get_metrics_timeseries(range_key="1h"):
+    if range_key not in HISTORY_RANGES:
+        raise ValueError("Invalid range (use 1h, 6h, 24h)")
+    window_sec, bucket_sec = HISTORY_RANGES[range_key]
+    now = int(time.time())
+    cutoff = now - window_sec
+    with DB_LOCK:
+        conn = _connect()
+        try:
+            buckets = conn.execute(
+                """
+                SELECT
+                    (ts / ?) * ? AS bts,
+                    AVG(load1) AS load1,
+                    AVG(mem_pct) AS mem_pct,
+                    AVG(disk_pct) AS disk_pct
+                FROM metrics
+                WHERE ts >= ?
+                GROUP BY bts
+                ORDER BY bts ASC
+                """,
+                (bucket_sec, bucket_sec, cutoff),
+            ).fetchall()
+            agg = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS cnt,
+                    MIN(load1) AS load_min, AVG(load1) AS load_avg, MAX(load1) AS load_max,
+                    MIN(mem_pct) AS mem_min, AVG(mem_pct) AS mem_avg, MAX(mem_pct) AS mem_max,
+                    MIN(disk_pct) AS disk_min, AVG(disk_pct) AS disk_avg, MAX(disk_pct) AS disk_max
+                FROM metrics
+                WHERE ts >= ?
+                """,
+                (cutoff,),
+            ).fetchone()
+            latest = conn.execute(
+                "SELECT load1, mem_pct, disk_pct FROM metrics WHERE ts >= ? ORDER BY ts DESC LIMIT 1",
+                (cutoff,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+    def _r(val, nd):
+        return round(float(val), nd) if val is not None else None
+
+    points = [
+        {
+            "ts": int(r["bts"]),
+            "label": time.strftime("%H:%M", time.localtime(int(r["bts"]))),
+            "load1": _r(r["load1"], 2),
+            "mem_pct": _r(r["mem_pct"], 1),
+            "disk_pct": _r(r["disk_pct"], 1),
+        }
+        for r in buckets
+    ]
+    return {
+        "range": range_key,
+        "window_sec": window_sec,
+        "bucket_sec": bucket_sec,
+        "sample_count": int(agg["cnt"] or 0) if agg else 0,
+        "points": points,
+        "summary": {
+            "load1": {
+                "min": _r(agg["load_min"], 2) if agg else None,
+                "avg": _r(agg["load_avg"], 2) if agg else None,
+                "max": _r(agg["load_max"], 2) if agg else None,
+                "current": _r(latest["load1"], 2) if latest else None,
+            },
+            "mem_pct": {
+                "min": _r(agg["mem_min"], 1) if agg else None,
+                "avg": _r(agg["mem_avg"], 1) if agg else None,
+                "max": _r(agg["mem_max"], 1) if agg else None,
+                "current": _r(latest["mem_pct"], 1) if latest else None,
+            },
+            "disk_pct": {
+                "min": _r(agg["disk_min"], 1) if agg else None,
+                "avg": _r(agg["disk_avg"], 1) if agg else None,
+                "max": _r(agg["disk_max"], 1) if agg else None,
+                "current": _r(latest["disk_pct"], 1) if latest else None,
+            },
+        },
+    }
+

@@ -18,7 +18,7 @@
     </div>
     <div class="sys-center" aria-live="polite">
       <span class="live-dot" aria-hidden="true"></span>
-      <span>v2.5.0 · Updated <span id="updated">--:--:--</span></span>
+      <span>v2.6.0 · Updated <span id="updated">--:--:--</span></span>
     </div>
     <div class="sys-right">
       <span class="sys-pill">Uptime <strong id="uptime">-</strong></span>
@@ -41,6 +41,10 @@
       <a class="nav-item" href="#network" data-view="network" title="Network & Ports">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm6.93 9h-3.02a15.3 15.3 0 0 0-1.2-5.02A8.03 8.03 0 0 1 18.93 11zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14A8.1 8.1 0 0 1 4 12c0-.69.09-1.36.26-2h3.38a16.4 16.4 0 0 0 0 4H4.26zm.81 2h3.02a15.3 15.3 0 0 0 1.2 5.02A8.03 8.03 0 0 1 5.07 16zm3.02-8H5.07a8.03 8.03 0 0 1 4.22-5.02A15.3 15.3 0 0 0 8.09 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66a14.4 14.4 0 0 1 0-4h4.68a14.4 14.4 0 0 1 0 4zm.37 7.02A15.3 15.3 0 0 0 15.91 16h3.02a8.03 8.03 0 0 1-4.22 5.02zM16.36 14a16.4 16.4 0 0 0 0-4h3.38c.17.64.26 1.31.26 2s-.09 1.36-.26 2h-3.38z"/></svg>
         <span>Network</span>
+      </a>
+      <a class="nav-item" href="#history" data-view="history" title="Metrics History & Trends">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h2v16h16v2H3V3zm4 12l4-5 4 3 5-7 1.6 1.2L15.4 16l-4-3-2.8 3.5L7 15z"/></svg>
+        <span>History</span>
       </a>
       <div class="dock-sep" role="separator"></div>
       <a class="nav-item" href="#logs" data-view="logs" title="Live Logs (1)">
@@ -157,6 +161,45 @@
               <thead><tr><th>Proto</th><th>Local Address</th><th>State</th></tr></thead>
               <tbody id="net-ports"><tr><td colspan="3" class="muted">Loading...</td></tr></tbody>
             </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Metrics History & Trends -->
+      <section id="sec-history" class="win-card hidden" aria-label="Metrics History and Trends">
+        <div class="win-head">
+          <div class="win-title">Metrics History &amp; Trends</div>
+          <div class="hist-controls">
+            <span id="hist-meta" class="muted hist-meta">-</span>
+            <div class="hist-range-group" role="group" aria-label="Time range">
+              <button class="btn hist-btn active" id="hist-1h" type="button" data-range="1h">1h</button>
+              <button class="btn hist-btn" id="hist-6h" type="button" data-range="6h">6h</button>
+              <button class="btn hist-btn" id="hist-24h" type="button" data-range="24h">24h</button>
+            </div>
+            <button class="btn" id="hist-refresh" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="hist-grid">
+          <div class="hist-card">
+            <div class="hist-card-head">
+              <span class="hist-title">Load Average (1m)</span>
+              <span id="hist-load-stats" class="hist-stats muted">-</span>
+            </div>
+            <svg id="hist-load-svg" class="hist-svg" viewBox="0 0 600 180" preserveAspectRatio="none" role="img" aria-label="Load average trend chart"></svg>
+          </div>
+          <div class="hist-card">
+            <div class="hist-card-head">
+              <span class="hist-title">Memory Usage (%)</span>
+              <span id="hist-mem-stats" class="hist-stats muted">-</span>
+            </div>
+            <svg id="hist-mem-svg" class="hist-svg" viewBox="0 0 600 180" preserveAspectRatio="none" role="img" aria-label="Memory usage trend chart"></svg>
+          </div>
+          <div class="hist-card">
+            <div class="hist-card-head">
+              <span class="hist-title">Disk Usage (%)</span>
+              <span id="hist-disk-stats" class="hist-stats muted">-</span>
+            </div>
+            <svg id="hist-disk-svg" class="hist-svg" viewBox="0 0 600 180" preserveAspectRatio="none" role="img" aria-label="Disk usage trend chart"></svg>
           </div>
         </div>
       </section>

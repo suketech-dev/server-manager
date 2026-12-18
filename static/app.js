@@ -536,7 +536,7 @@ setInterval(() => { if (!document.hidden) refresh(); }, 3000);
 setInterval(() => { if (!document.hidden) loadNetwork(); }, 15000);
 
 /* === Hash View Router === */
-const _validViews = new Set(['overview', 'compute', 'network', 'logs', 'audit', 'maint', 'config']);
+const _validViews = new Set(['overview', 'compute', 'network', 'history', 'logs', 'audit', 'maint', 'config']);
 const _fastTabViews = new Set(['logs', 'audit', 'maint', 'config']);
 
 function setView(view, updateHash = true) {
@@ -544,16 +544,19 @@ function setView(view, updateHash = true) {
   const secOverview = $('sec-overview');
   const secCompute = $('sec-compute');
   const secNetwork = $('sec-network');
+  const secHistory = $('sec-history');
   const secFastTabs = $('sec-fasttabs');
 
   const isOverview = v === 'overview';
   const isCompute = v === 'compute';
   const isNetwork = v === 'network';
+  const isHistory = v === 'history';
   const isFastTab = _fastTabViews.has(v);
 
   if (secOverview) secOverview.classList.toggle('hidden', !isOverview);
   if (secCompute) secCompute.classList.toggle('hidden', !(isOverview || isCompute));
   if (secNetwork) secNetwork.classList.toggle('hidden', !(isOverview || isNetwork));
+  if (secHistory) secHistory.classList.toggle('hidden', !isHistory);
   if (secFastTabs) secFastTabs.classList.toggle('hidden', !isFastTab);
 
   // Sync sidebar active item
@@ -568,6 +571,8 @@ function setView(view, updateHash = true) {
     switchTab(v);
   } else if (isNetwork) {
     loadNetwork();
+  } else if (isHistory) {
+    loadHistory();
   } else if (isOverview) {
     refresh();
   }
@@ -636,3 +641,101 @@ on('cfg-test-wh', 'click', async () => {
     if (btn) btn.disabled = false;
   }
 });
+
+/* === Metrics History & Trends (v2.6.0) === */
+let currentHistoryRange = '1h';
+let historyInFlight = false;
+
+function formatStatSummary(s, unit = '') {
+  if (!s || s.current === null || s.current === undefined) return 'No data yet';
+  return `Now ${s.current}${unit} · Avg ${s.avg}${unit} · Peak ${s.max}${unit} · Min ${s.min}${unit}`;
+}
+
+function drawTrendChart(svgId, points, key, opts = {}) {
+  const svg = $(svgId);
+  if (!svg) return;
+  const W = 600, H = 180;
+  const padL = 42, padR = 12, padT = 12, padB = 24;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const valid = (points || []).filter((pt) => pt[key] !== null && pt[key] !== undefined && Number.isFinite(Number(pt[key])));
+  if (valid.length < 2) {
+    svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="var(--color-fg-muted)" font-size="12">Collecting samples (need at least 2 points)...</text>`;
+    return;
+  }
+
+  const vals = valid.map((pt) => Number(pt[key]));
+  const maxVal = opts.fixedMax || Math.max(1.0, Math.max(...vals) * 1.15);
+  const unit = opts.unit || '';
+  const yOf = (v) => padT + plotH - (Math.min(Math.max(v, 0), maxVal) / (maxVal || 1)) * plotH;
+  const xOf = (i) => padL + (i / (valid.length - 1)) * plotW;
+
+  const gridTicks = [0, maxVal / 2, maxVal];
+  let gridSvg = '';
+  gridTicks.forEach((gv) => {
+    const y = yOf(gv).toFixed(1);
+    const lbl = opts.fixedMax ? `${Math.round(gv)}${unit}` : gv.toFixed(2);
+    gridSvg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--color-border)" stroke-width="1" stroke-dasharray="3,3" />`;
+    gridSvg += `<text x="${padL - 6}" y="${Number(y) + 4}" text-anchor="end" fill="var(--color-fg-muted)" font-size="10">${escapeHtml(lbl)}</text>`;
+  });
+
+  let threshSvg = '';
+  if (opts.threshold && Number.isFinite(opts.threshold) && opts.threshold > 0 && opts.threshold <= maxVal) {
+    const ty = yOf(opts.threshold).toFixed(1);
+    threshSvg = `<line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="#c7162b" stroke-width="1.2" stroke-dasharray="5,4" />`
+      + `<text x="${W - padR - 4}" y="${Number(ty) - 4}" text-anchor="end" fill="#c7162b" font-size="10">Alert ${opts.threshold}%</text>`;
+  }
+
+  const coords = valid.map((pt, i) => `${xOf(i).toFixed(1)},${yOf(Number(pt[key])).toFixed(1)}`);
+  const polyLine = coords.join(' ');
+  const areaPts = `${padL},${padT + plotH} ${polyLine} ${W - padR},${padT + plotH}`;
+
+  const firstLbl = escapeHtml(valid[0].label || '');
+  const midLbl = escapeHtml(valid[Math.floor(valid.length / 2)].label || '');
+  const lastLbl = escapeHtml(valid[valid.length - 1].label || '');
+  const xLabels = `
+    <text x="${padL}" y="${H - 6}" text-anchor="start" fill="var(--color-fg-muted)" font-size="10">${firstLbl}</text>
+    <text x="${(padL + W - padR) / 2}" y="${H - 6}" text-anchor="middle" fill="var(--color-fg-muted)" font-size="10">${midLbl}</text>
+    <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="var(--color-fg-muted)" font-size="10">${lastLbl}</text>
+  `;
+
+  svg.innerHTML = `${gridSvg}${threshSvg}<polygon points="${areaPts}" fill="var(--spark-fill)" /><polyline points="${polyLine}" fill="none" stroke="var(--color-accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />${xLabels}`;
+}
+
+async function loadHistory(range) {
+  if (range) currentHistoryRange = range;
+  if (historyInFlight) return;
+  historyInFlight = true;
+
+  ['1h', '6h', '24h'].forEach((r) => {
+    const btn = $(`hist-${r}`);
+    if (btn) btn.classList.toggle('active', r === currentHistoryRange);
+  });
+
+  try {
+    const res = await fetch(`/api/metrics/history?range=${encodeURIComponent(currentHistoryRange)}`);
+    const d = await readJsonSafe(res);
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+
+    setText('hist-meta', `${d.sample_count || 0} samples · ${d.points ? d.points.length : 0} buckets (${d.bucket_sec}s)`);
+    setText('hist-load-stats', formatStatSummary(d.summary && d.summary.load1, ''));
+    setText('hist-mem-stats', formatStatSummary(d.summary && d.summary.mem_pct, '%'));
+    setText('hist-disk-stats', formatStatSummary(d.summary && d.summary.disk_pct, '%'));
+
+    drawTrendChart('hist-load-svg', d.points, 'load1', {});
+    drawTrendChart('hist-mem-svg', d.points, 'mem_pct', { fixedMax: 100, unit: '%', threshold: memAlertPct });
+    drawTrendChart('hist-disk-svg', d.points, 'disk_pct', { fixedMax: 100, unit: '%', threshold: diskAlertPct });
+  } catch (e) {
+    setText('hist-meta', `Error: ${e.message}`);
+    showToast(`Failed to load history: ${e.message}`);
+  } finally {
+    historyInFlight = false;
+  }
+}
+
+on('hist-1h', 'click', () => loadHistory('1h'));
+on('hist-6h', 'click', () => loadHistory('6h'));
+on('hist-24h', 'click', () => loadHistory('24h'));
+on('hist-refresh', 'click', () => loadHistory());
+
