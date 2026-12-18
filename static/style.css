@@ -99,3 +99,16 @@ pre.log-box { margin: 0; padding: 12px 14px; border-radius: 10px; background: va
 .cfg-webhook { width: 220px; max-width: 100%; flex: 1 1 180px; }
 .audit-wrap table { table-layout: fixed; width: 100%; }
 .audit-wrap td, .audit-wrap th { overflow-wrap: anywhere; word-break: break-word; }
+
+/* Debug patch: responsive grids, cfg form, audit detail */
+.maint-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.cfg-form, .cfg-exports { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.audit-detail { margin-top: 2px; font-size: 11px; color: var(--muted); word-break: break-word; }
+
+@media (max-width: 900px) {
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .row-mid, .row-bot, .maint-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .kpi-grid { grid-template-columns: 1fr; }
+}

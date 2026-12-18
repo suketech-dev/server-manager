@@ -1,225 +1,415 @@
+const $ = (id) => document.getElementById(id);
+const on = (id, evt, fn) => { const el = $(id); if (el) el.addEventListener(evt, fn); };
+const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+
+let isRedirectingToLogin = false;
+const _origFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  const res = await _origFetch(input, init);
+  if (res.status === 401 && !url.includes('/api/login') && !isRedirectingToLogin) {
+    isRedirectingToLogin = true;
+    window.location.href = '/login';
+  }
+  return res;
+};
+
+async function readJsonSafe(res) {
+  const ct = res.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) {
+    const body = await res.text().catch(() => '');
+    const snippet = body.replace(/\s+/g, ' ').trim().slice(0, 100);
+    throw new Error(`HTTP ${res.status}${snippet ? ': ' + snippet : ''}`);
+  }
+  return res.json();
+}
+
 const root = document.documentElement;
 const savedTheme = localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 root.setAttribute('data-theme', savedTheme);
-document.getElementById('theme-toggle').addEventListener('click', () => {
+on('theme-toggle', 'click', () => {
   const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
   root.setAttribute('data-theme', next);
   localStorage.setItem('theme', next);
 });
 
-let toastTimer, rawLogText = '';
+let toastTimer;
+let rawLogText = '';
+let auditController = null;
+let auditDebounceTimer = null;
+let settingsDirty = false;
+let refreshInFlight = false;
+let networkInFlight = false;
+
 function showToast(msg) {
-  const el = document.getElementById('toast');
+  const el = $('toast');
+  if (!el) return;
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
 }
+
 function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
 }
+
 function setBar(id, pct) {
-  const el = document.getElementById(id);
-  const v = Math.min(Math.max(pct, 0), 100);
+  const el = $(id);
+  if (!el) return;
+  const v = Math.min(Math.max(Number(pct) || 0, 0), 100);
   el.style.width = v + '%';
   el.style.background = v >= 85 ? 'var(--danger)' : v >= 70 ? 'var(--warn)' : 'var(--bar-fill)';
 }
+
 function drawSpark(id, data, maxOverride) {
-  const svg = document.getElementById(id);
+  const svg = $(id);
   if (!svg || !data || data.length < 2) { if (svg) svg.innerHTML = ''; return; }
   const max = maxOverride || Math.max(...data, 0.5);
   const pts = data.map((v, i) => `${((i / (data.length - 1)) * 100).toFixed(1)},${(27 - (Math.min(v, max) / (max || 1)) * 23).toFixed(1)}`);
   const line = pts.join(' ');
   svg.innerHTML = `<polygon points="0,30 ${line} 100,30" fill="var(--spark-fill)" /><polyline points="${line}" fill="none" stroke="var(--spark-stroke)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />`;
 }
+
 async function controlService(name, action) {
   if ((action === 'stop' || action === 'restart') && !confirm(`ยืนยันคำสั่ง ${action.toUpperCase()} สำหรับ service "${name}" ?`)) return;
   try {
-    const res = await fetch('/api/service', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({name, action}) });
-    const d = await res.json();
-    showToast(res.ok ? `${name}: ${action} OK` : ('Error: ' + (d.error || res.status)));
-    setTimeout(refresh, 400); setTimeout(loadAudit, 500);
-  } catch (e) { showToast('Request failed'); }
+    const res = await fetch('/api/service', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, action })
+    });
+    const d = await readJsonSafe(res);
+    showToast(res.ok ? `${name}: ${action} OK` : `Error: ${d.error || res.status}`);
+    setTimeout(refresh, 400);
+    setTimeout(loadAudit, 500);
+  } catch (e) {
+    showToast(`Service request failed: ${e.message}`);
+  }
 }
+
 async function killProcess(pid, cmd) {
   if (!confirm(`ยืนยันส่ง SIGTERM เพื่อปิด process "${cmd}" (PID ${pid}) ?`)) return;
   try {
-    const res = await fetch('/api/process/kill', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({pid: Number(pid), cmd}) });
-    const d = await res.json();
-    showToast(res.ok ? `Terminated PID ${pid}` : ('Error: ' + (d.error || res.status)));
-    setTimeout(refresh, 500); setTimeout(loadAudit, 600);
-  } catch (e) { showToast('Request failed'); }
+    const res = await fetch('/api/process/kill', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pid: Number(pid), cmd })
+    });
+    const d = await readJsonSafe(res);
+    showToast(res.ok ? `Terminated PID ${pid}` : `Error: ${d.error || res.status}`);
+    setTimeout(refresh, 500);
+    setTimeout(loadAudit, 600);
+  } catch (e) {
+    showToast(`Kill request failed: ${e.message}`);
+  }
 }
+
+on('services', 'click', (e) => {
+  const btn = e.target.closest('button[data-svc][data-act]');
+  if (btn && !btn.disabled) controlService(btn.dataset.svc, btn.dataset.act);
+});
+on('processes', 'click', (e) => {
+  const btn = e.target.closest('button[data-kill-pid]');
+  if (btn && !btn.disabled) killProcess(btn.dataset.killPid, btn.dataset.killCmd || '');
+});
+
 async function refresh() {
+  if (refreshInFlight) return;
+  refreshInFlight = true;
   try {
     const res = await fetch('/api/stats');
-    if (!res.ok) return;
-    const d = await res.json();
-    document.getElementById('host').textContent = d.hostname;
-    document.getElementById('uptime').textContent = d.uptime;
-    document.getElementById('load').textContent = d.load;
-    document.getElementById('mem-pct').textContent = d.mem.pct + '%';
-    document.getElementById('mem-sub').textContent = d.mem.used + ' / ' + d.mem.total + ' MB';
+    const d = await readJsonSafe(res);
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+
+    setText('host', d.hostname);
+    setText('uptime', d.uptime);
+    setText('load', d.load);
+    setText('mem-pct', d.mem.pct + '%');
+    setText('mem-sub', `${d.mem.used} / ${d.mem.total} MB`);
     setBar('mem-bar', d.mem.pct);
-    document.getElementById('disk-pct').textContent = d.disk.pct + '%';
-    document.getElementById('disk-sub').textContent = d.disk.used + ' / ' + d.disk.total + ' GB';
+    setText('disk-pct', d.disk.pct + '%');
+    setText('disk-sub', `${d.disk.used} / ${d.disk.total} GB`);
     setBar('disk-bar', d.disk.pct);
-    const alertBar = document.getElementById('alert-bar');
-    if (d.alerts && d.alerts.length) { alertBar.textContent = '⚠ ' + d.alerts.join(' · '); alertBar.style.display = 'block'; }
-    else { alertBar.style.display = 'none'; }
+
+    const alertBar = $('alert-bar');
+    if (alertBar) {
+      if (d.alerts && d.alerts.length) {
+        alertBar.textContent = '⚠ ' + d.alerts.join(' · ');
+        alertBar.style.display = 'block';
+      } else {
+        alertBar.style.display = 'none';
+      }
+    }
+
     if (d.history) {
       drawSpark('spark-load', d.history.load, Math.max(...d.history.load, 1.0));
       drawSpark('spark-mem', d.history.mem, 100);
     }
-    const active = d.services.filter(s => s.status === 'started').length;
-    document.getElementById('svc-kpi').textContent = `${active} / ${d.services.length}`;
-    document.getElementById('svc-kpi-sub').textContent = active === d.services.length ? 'All services healthy' : `${d.services.length - active} stopped`;
-    document.getElementById('svc-summary').textContent = `${active} running`;
-    document.getElementById('services').innerHTML = d.services.map(s => {
-      const n = escapeHtml(s.name), st = escapeHtml(s.status);
-      return `<div class="svc-row"><span class="svc-name">${n}</span><span class="badge ${st}">${st}</span><div class="svc-actions"><button class="btn" onclick="controlService('${n}','start')" ${s.status !== 'started' ? '' : 'disabled'}>Start</button><button class="btn" onclick="controlService('${n}','restart')">Restart</button><button class="btn btn-stop" onclick="controlService('${n}','stop')" ${s.status === 'started' && !s.protected ? '' : 'disabled'}>Stop</button></div></div>`;
-    }).join('');
-    document.getElementById('processes').innerHTML = d.processes.map(p => {
-      const pid = escapeHtml(p.pid), cmd = escapeHtml(p.cmd);
-      return `<tr><td class="mono" style="color:var(--subtle)">${pid}</td><td class="mono"><strong>${cmd}</strong></td><td><span class="pill-user">${escapeHtml(p.user)}</span></td><td class="num"><strong>${escapeHtml(p.mem_mb)}</strong></td><td class="num" style="color:var(--muted)">${escapeHtml(p.mem_pct)}</td><td class="num" style="color:var(--muted)">${escapeHtml(p.cpu_pct)}</td><td class="num"><button class="btn btn-kill" onclick="killProcess(${pid},'${cmd}')" ${p.protected ? 'disabled title="Protected process"' : ''}>Kill</button></td></tr>`;
-    }).join('');
-    document.getElementById('updated').textContent = new Date().toTimeString().slice(0, 8);
-  } catch (e) {}
+
+    const services = Array.isArray(d.services) ? d.services : [];
+    const active = services.filter((s) => s.status === 'started').length;
+    setText('svc-kpi', `${active} / ${services.length}`);
+    setText('svc-kpi-sub', active === services.length ? 'All services healthy' : `${services.length - active} stopped`);
+    setText('svc-summary', `${active} running`);
+
+    const svcEl = $('services');
+    if (svcEl) {
+      svcEl.innerHTML = services.map((s) => {
+        const n = escapeHtml(s.name);
+        const st = escapeHtml(s.status);
+        return `<div class="svc-row"><span class="svc-name">${n}</span><span class="badge ${st}">${st}</span><div class="svc-actions">` +
+          `<button class="btn" type="button" data-svc="${n}" data-act="start" ${s.status !== 'started' ? '' : 'disabled'}>Start</button>` +
+          `<button class="btn" type="button" data-svc="${n}" data-act="restart">Restart</button>` +
+          `<button class="btn btn-stop" type="button" data-svc="${n}" data-act="stop" ${s.status === 'started' && !s.protected ? '' : 'disabled'}>Stop</button>` +
+          `</div></div>`;
+      }).join('');
+    }
+
+    const procEl = $('processes');
+    if (procEl) {
+      const procs = Array.isArray(d.processes) ? d.processes : [];
+      procEl.innerHTML = procs.map((p) => {
+        const pid = escapeHtml(p.pid);
+        const cmd = escapeHtml(p.cmd);
+        return `<tr><td class="mono" style="color:var(--subtle)">${pid}</td><td class="mono"><strong>${cmd}</strong></td>` +
+          `<td><span class="pill-user">${escapeHtml(p.user)}</span></td>` +
+          `<td class="num"><strong>${escapeHtml(p.mem_mb)}</strong></td>` +
+          `<td class="num" style="color:var(--muted)">${escapeHtml(p.mem_pct)}</td>` +
+          `<td class="num" style="color:var(--muted)">${escapeHtml(p.cpu_pct)}</td>` +
+          `<td class="num"><button class="btn btn-kill" type="button" data-kill-pid="${pid}" data-kill-cmd="${cmd}" ${p.protected ? 'disabled title="Protected process"' : ''}>Kill</button></td></tr>`;
+      }).join('') || '<tr><td colspan="7" style="color:var(--muted)">No processes</td></tr>';
+    }
+
+    setText('updated', new Date().toTimeString().slice(0, 8));
+  } catch (e) {
+    setText('updated', 'Error');
+    const alertBar = $('alert-bar');
+    if (alertBar) {
+      alertBar.textContent = `⚠ Stats unavailable: ${e.message}`;
+      alertBar.style.display = 'block';
+    }
+  } finally {
+    refreshInFlight = false;
+  }
 }
+
 async function loadNetwork() {
+  if (networkInFlight) return;
+  networkInFlight = true;
   try {
     const res = await fetch('/api/network');
-    if (!res.ok) return;
-    const d = await res.json();
-    document.getElementById('net-ifaces').innerHTML = (d.interfaces || []).map(i => `<tr><td class="mono"><strong>${escapeHtml(i.name)}</strong></td><td class="mono">${escapeHtml(i.addrs)}</td><td><span class="badge ${escapeHtml(i.state)}">${escapeHtml(i.state)}</span></td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--muted)">No interfaces</td></tr>';
+    const d = await readJsonSafe(res);
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+
+    const ifEl = $('net-ifaces');
+    if (ifEl) {
+      ifEl.innerHTML = (d.interfaces || []).map((i) =>
+        `<tr><td class="mono"><strong>${escapeHtml(i.name)}</strong></td><td class="mono">${escapeHtml(i.addrs)}</td><td><span class="badge ${escapeHtml(i.state)}">${escapeHtml(i.state)}</span></td></tr>`
+      ).join('') || '<tr><td colspan="3" style="color:var(--muted)">No interfaces</td></tr>';
+    }
+
     const ports = d.ports || [];
-    document.getElementById('port-count').textContent = `${ports.length} open · Auto 15s`;
-    document.getElementById('net-ports').innerHTML = ports.map(p => `<tr><td class="mono">${escapeHtml(p.proto)}</td><td class="mono"><strong>${escapeHtml(p.local)}</strong></td><td><span class="badge ${escapeHtml(p.state)}">${escapeHtml(p.state)}</span></td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--muted)">No listening ports</td></tr>';
-  } catch (e) {}
+    setText('port-count', `${ports.length} open · Auto 15s`);
+    const portEl = $('net-ports');
+    if (portEl) {
+      portEl.innerHTML = ports.map((p) =>
+        `<tr><td class="mono">${escapeHtml(p.proto)}</td><td class="mono"><strong>${escapeHtml(p.local)}</strong></td><td><span class="badge ${escapeHtml(p.state)}">${escapeHtml(p.state)}</span></td></tr>`
+      ).join('') || '<tr><td colspan="3" style="color:var(--muted)">No listening ports</td></tr>';
+    }
+  } catch (e) {
+    const msg = escapeHtml(`Failed to load network: ${e.message}`);
+    const ifEl = $('net-ifaces');
+    const portEl = $('net-ports');
+    if (ifEl) ifEl.innerHTML = `<tr><td colspan="3" style="color:var(--danger)">${msg}</td></tr>`;
+    if (portEl) portEl.innerHTML = `<tr><td colspan="3" style="color:var(--danger)">${msg}</td></tr>`;
+  } finally {
+    networkInFlight = false;
+  }
 }
+
 function renderLog() {
-  const q = document.getElementById('log-filter').value.trim().toLowerCase();
-  const box = document.getElementById('log-content');
-  if (!q) { box.textContent = rawLogText; }
-  else {
-    const filtered = rawLogText.split('\n').filter(line => line.toLowerCase().includes(q));
+  const q = (($('log-filter') || {}).value || '').trim().toLowerCase();
+  const box = $('log-content');
+  if (!box) return;
+  if (!q) {
+    box.textContent = rawLogText;
+  } else {
+    const filtered = rawLogText.split('\n').filter((line) => line.toLowerCase().includes(q));
     box.textContent = filtered.length ? filtered.join('\n') : `(No lines matching "${q}")`;
   }
   box.scrollTop = box.scrollHeight;
 }
+
 async function loadLog() {
-  const key = document.getElementById('log-select').value;
+  const key = ($('log-select') || {}).value || 'server-studio.err';
   try {
     const res = await fetch('/api/logs?file=' + encodeURIComponent(key));
-    const d = await res.json();
-    rawLogText = res.ok ? (d.content || '(empty)') : ('Error: ' + (d.error || res.status));
-    renderLog();
-  } catch (e) { rawLogText = 'Failed to load log'; renderLog(); }
+    const d = await readJsonSafe(res);
+    rawLogText = res.ok ? (d.content || '(empty)') : `Error: ${d.error || res.status}`;
+  } catch (e) {
+    rawLogText = `Failed to load log: ${e.message}`;
+  }
+  renderLog();
 }
+
 async function loadAudit() {
+  const rowsEl = $('audit-rows');
+  if (!rowsEl) return;
+
+  if (auditController) auditController.abort();
+  auditController = new AbortController();
+
+  const st = ($('audit-status') || {}).value || '';
+  const act = (($('audit-action') || {}).value || '').trim();
+  const hasFilter = Boolean(st || act);
+  const qs = new URLSearchParams({ limit: '50' });
+  if (st) qs.set('status', st);
+  if (act) qs.set('action', act);
+
   try {
-    const st = (document.getElementById('audit-status') || {}).value || '';
-    const act = ((document.getElementById('audit-action') || {}).value || '').trim();
-    const qs = new URLSearchParams({ limit: '50' });
-    if (st) qs.set('status', st);
-    if (act) qs.set('action', act);
-    const res = await fetch('/api/audit?' + qs.toString());
-    if (!res.ok) return;
-    const d = await res.json();
-    document.getElementById('audit-rows').innerHTML = (d.items || []).map(a => `<tr><td class="mono" style="color:var(--subtle)">${escapeHtml(a.time.slice(5))}</td><td><span class="pill-user">${escapeHtml(a.actor)}</span></td><td class="mono">${escapeHtml(a.action)}</td><td class="mono"><strong>${escapeHtml(a.target)}</strong></td><td><span class="badge ${escapeHtml(a.status)}" title="${escapeHtml(a.detail)}">${escapeHtml(a.status)}</span></td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--muted)">No actions recorded yet</td></tr>';
-  } catch (e) {}
+    const res = await fetch('/api/audit?' + qs.toString(), { signal: auditController.signal });
+    const d = await readJsonSafe(res);
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+
+    const items = Array.isArray(d.items) ? d.items : [];
+    const emptyMsg = hasFilter ? 'No matching audit entries' : 'No actions recorded yet';
+    rowsEl.innerHTML = items.map((a) => {
+      const timeStr = String(a.time || '').slice(5) || '-';
+      const detailText = a.detail ? String(a.detail) : '';
+      const detailHtml = detailText ? `<div class="audit-detail">${escapeHtml(detailText)}</div>` : '';
+      return `<tr>` +
+        `<td class="mono" style="color:var(--subtle)">${escapeHtml(timeStr)}</td>` +
+        `<td><span class="pill-user">${escapeHtml(a.actor || '-')}</span></td>` +
+        `<td class="mono">${escapeHtml(a.action || '-')}</td>` +
+        `<td class="mono"><strong>${escapeHtml(a.target || '-')}</strong></td>` +
+        `<td><span class="badge ${escapeHtml(a.status || '')}" title="${escapeHtml(detailText)}">${escapeHtml(a.status || '-')}</span>${detailHtml}</td>` +
+        `</tr>`;
+    }).join('') || `<tr><td colspan="5" style="color:var(--muted)">${emptyMsg}</td></tr>`;
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    rowsEl.innerHTML = `<tr><td colspan="5" style="color:var(--danger)">Failed to load audit: ${escapeHtml(e.message)}</td></tr>`;
+  }
 }
-document.getElementById('tab-logs').addEventListener('click', () => switchTab('logs'));
-document.getElementById('tab-audit').addEventListener('click', () => switchTab('audit'));
-document.getElementById('log-filter').addEventListener('input', renderLog);
-document.getElementById('net-refresh').addEventListener('click', loadNetwork);
-document.getElementById('log-select').addEventListener('change', loadLog);
-document.getElementById('log-refresh').addEventListener('click', loadLog);
-document.getElementById('audit-refresh').addEventListener('click', loadAudit);
-refresh(); loadNetwork(); loadLog(); loadAudit();
-setInterval(refresh, 3000); setInterval(loadNetwork, 15000);
 
 async function loadMaintenance() {
   try {
     const res = await fetch('/api/maintenance');
-    if (!res.ok) return;
-    const d = await res.json();
-    document.getElementById('maint-apk-count').textContent = d.apk_count || 0;
-    document.getElementById('maint-apk').textContent = (d.apk_updates && d.apk_updates.length) ? d.apk_updates.join('\n') : 'System is up to date';
-    document.getElementById('maint-disk').innerHTML = (d.disk_dirs || []).map(x =>
-      `<tr><td class="mono">${escapeHtml(x.path)}</td><td class="num mono"><strong>${escapeHtml(x.size)}</strong></td></tr>`
-    ).join('') || '<tr><td colspan="2" style="color:var(--muted)">No data</td></tr>';
-    document.getElementById('maint-cron').textContent = (d.crons && d.crons.length) ? d.crons.join('\n') : '(No active cron jobs)';
-  } catch (e) {}
+    const d = await readJsonSafe(res);
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+
+    setText('maint-apk-count', d.apk_count ?? 0);
+    setText('maint-apk', (d.apk_updates && d.apk_updates.length) ? d.apk_updates.join('\n') : 'System is up to date');
+    const diskEl = $('maint-disk');
+    if (diskEl) {
+      diskEl.innerHTML = (d.disk_dirs || []).map((x) =>
+        `<tr><td class="mono">${escapeHtml(x.path)}</td><td class="num mono"><strong>${escapeHtml(x.size)}</strong></td></tr>`
+      ).join('') || '<tr><td colspan="2" style="color:var(--muted)">No data</td></tr>';
+    }
+    setText('maint-cron', (d.crons && d.crons.length) ? d.crons.join('\n') : '(No active cron jobs)');
+  } catch (e) {
+    setText('maint-apk', `Failed to load maintenance: ${e.message}`);
+    setText('maint-cron', `Failed to load cron jobs: ${e.message}`);
+    const diskEl = $('maint-disk');
+    if (diskEl) diskEl.innerHTML = `<tr><td colspan="2" style="color:var(--danger)">${escapeHtml(e.message)}</td></tr>`;
+  }
 }
 
-
-document.getElementById('tab-maint').addEventListener('click', () => switchTab('maint'));
-document.getElementById('maint-refresh').addEventListener('click', loadMaintenance);
-
-document.getElementById('logout-btn').addEventListener('click', async () => {
-  await fetch('/api/logout', { method: 'POST' });
-  window.location.href = '/login';
-});
-
-// Auto-redirect to /login if session expires (401)
-const _origFetch = window.fetch;
-window.fetch = async (...args) => {
-  const res = await _origFetch(...args);
-  if (res.status === 401 && !String(args[0]).includes('/api/login')) {
-    window.location.href = '/login';
-  }
-  return res;
-};
-
-async function loadSettings() {
+async function loadSettings(force = false) {
+  if (settingsDirty && !force) return;
   try {
     const res = await fetch('/api/settings');
-    if (!res.ok) return;
-    const d = await res.json();
-    const m = document.getElementById('cfg-mem');
-    const dk = document.getElementById('cfg-disk');
-    const wh = document.getElementById('cfg-webhook');
-    const cd = document.getElementById('cfg-cd');
-    if (m) m.value = d.mem_alert_pct;
-    if (dk) dk.value = d.disk_alert_pct;
-    if (wh) wh.value = d.webhook_url || '';
-    if (cd) cd.value = d.webhook_cooldown_sec || 300;
-  } catch (e) {}
+    const d = await readJsonSafe(res);
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+
+    const m = $('cfg-mem');
+    const dk = $('cfg-disk');
+    const wh = $('cfg-webhook');
+    const cd = $('cfg-cd');
+    if (m) m.value = d.mem_alert_pct ?? 85;
+    if (dk) dk.value = d.disk_alert_pct ?? 85;
+    if (wh) wh.value = d.webhook_url ?? '';
+    if (cd) cd.value = d.webhook_cooldown_sec ?? 300;
+    settingsDirty = false;
+  } catch (e) {
+    showToast(`Failed to load settings: ${e.message}`);
+  }
 }
 
-const _cfgSave = document.getElementById('cfg-save');
-if (_cfgSave) {
-  _cfgSave.addEventListener('click', async () => {
-    const mem = Number((document.getElementById('cfg-mem') || {}).value || 85);
-    const disk = Number((document.getElementById('cfg-disk') || {}).value || 85);
-    const webhook_url = ((document.getElementById('cfg-webhook') || {}).value || '').trim();
-    const webhook_cooldown_sec = Number((document.getElementById('cfg-cd') || {}).value || 300);
+['cfg-mem', 'cfg-disk', 'cfg-webhook', 'cfg-cd'].forEach((id) => {
+  on(id, 'input', () => { settingsDirty = true; });
+});
+
+on('cfg-form', 'submit', async (e) => {
+  e.preventDefault();
+  const memRaw = ($('cfg-mem') || {}).value ?? '';
+  const diskRaw = ($('cfg-disk') || {}).value ?? '';
+  const webhook_url = (($('cfg-webhook') || {}).value || '').trim();
+  const cdRaw = ($('cfg-cd') || {}).value ?? '';
+
+  const mem = memRaw.trim() === '' ? NaN : Number(memRaw);
+  const disk = diskRaw.trim() === '' ? NaN : Number(diskRaw);
+  const webhook_cooldown_sec = cdRaw.trim() === '' ? NaN : Number(cdRaw);
+
+  if (!Number.isFinite(mem) || mem < 10 || mem > 99) {
+    showToast('RAM alert must be between 10 and 99');
+    return;
+  }
+  if (!Number.isFinite(disk) || disk < 10 || disk > 99) {
+    showToast('Disk alert must be between 10 and 99');
+    return;
+  }
+  if (!Number.isFinite(webhook_cooldown_sec) || webhook_cooldown_sec < 30 || webhook_cooldown_sec > 86400) {
+    showToast('Webhook cooldown must be between 30 and 86400 seconds');
+    return;
+  }
+  if (webhook_url) {
     try {
-      const res = await fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mem_alert_pct: mem, disk_alert_pct: disk, webhook_url, webhook_cooldown_sec })
-      });
-      const d = await res.json();
-      showToast(res.ok ? `Saved: RAM>=${d.mem_alert_pct}% Disk>=${d.disk_alert_pct}% CD=${d.webhook_cooldown_sec}s` : ('Error: ' + (d.error || res.status)));
-      setTimeout(refresh, 300);
-    } catch (e) { showToast('Failed to save settings'); }
-  });
-}
+      const parsed = new URL(webhook_url);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        showToast('Webhook URL must start with http:// or https://');
+        return;
+      }
+    } catch {
+      showToast('Invalid webhook URL format');
+      return;
+    }
+  }
 
-loadSettings();
+  const saveBtn = $('cfg-save');
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mem_alert_pct: mem, disk_alert_pct: disk, webhook_url, webhook_cooldown_sec })
+    });
+    const d = await readJsonSafe(res);
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+
+    settingsDirty = false;
+    const whStatus = d.webhook_url ? 'Webhook ON' : 'Webhook OFF';
+    showToast(`Saved: RAM>=${d.mem_alert_pct}% Disk>=${d.disk_alert_pct}% CD=${d.webhook_cooldown_sec}s (${whStatus})`);
+    setTimeout(refresh, 300);
+  } catch (err) {
+    showToast(`Failed to save settings: ${err.message}`);
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
+});
 
 async function loadConfig() {
-  const key = (document.getElementById('cfg-select') || {}).value || 'hosts';
-  const box = document.getElementById('cfg-content');
+  const key = ($('cfg-select') || {}).value || 'hosts';
+  const box = $('cfg-content');
   if (!box) return;
   try {
     const res = await fetch('/api/config?file=' + encodeURIComponent(key));
-    const d = await res.json();
-    box.textContent = res.ok ? (d.content || '(empty)') : ('Error: ' + (d.error || res.status));
+    const d = await readJsonSafe(res);
+    box.textContent = res.ok ? (d.content || '(empty)') : `Error: ${d.error || res.status}`;
   } catch (e) {
-    box.textContent = 'Failed to load config';
+    box.textContent = `Failed to load config: ${e.message}`;
   }
 }
 
@@ -229,29 +419,68 @@ function switchTab(tab) {
   const isMaint = tab === 'maint';
   const isCfg = tab === 'config';
 
-  document.getElementById('tab-logs').classList.toggle('active', isLogs);
-  document.getElementById('tab-audit').classList.toggle('active', isAudit);
-  document.getElementById('tab-maint').classList.toggle('active', isMaint);
-  document.getElementById('tab-config').classList.toggle('active', isCfg);
+  const toggleClass = (id, cls, force) => { const el = $(id); if (el) el.classList.toggle(cls, force); };
+  toggleClass('tab-logs', 'active', isLogs);
+  toggleClass('tab-audit', 'active', isAudit);
+  toggleClass('tab-maint', 'active', isMaint);
+  toggleClass('tab-config', 'active', isCfg);
 
-  document.getElementById('log-toolbar').classList.toggle('hidden', !isLogs);
-  document.getElementById('audit-toolbar').classList.toggle('hidden', !isAudit);
-  document.getElementById('maint-toolbar').classList.toggle('hidden', !isMaint);
-  document.getElementById('cfg-toolbar').classList.toggle('hidden', !isCfg);
+  toggleClass('log-toolbar', 'hidden', !isLogs);
+  toggleClass('audit-toolbar', 'hidden', !isAudit);
+  toggleClass('maint-toolbar', 'hidden', !isMaint);
+  toggleClass('cfg-toolbar', 'hidden', !isCfg);
 
-  document.getElementById('log-content').classList.toggle('hidden', !isLogs);
-  document.getElementById('audit-panel').classList.toggle('hidden', !isAudit);
-  document.getElementById('maint-panel').classList.toggle('hidden', !isMaint);
-  document.getElementById('cfg-content').classList.toggle('hidden', !isCfg);
+  toggleClass('log-content', 'hidden', !isLogs);
+  toggleClass('audit-panel', 'hidden', !isAudit);
+  toggleClass('maint-panel', 'hidden', !isMaint);
+  toggleClass('cfg-content', 'hidden', !isCfg);
 
   if (isAudit) loadAudit();
-  if (isMaint) { loadMaintenance(); loadSettings(); }
+  if (isMaint) { loadMaintenance(); loadSettings(false); }
   if (isCfg) loadConfig();
 }
 
-document.getElementById('tab-config').addEventListener('click', () => switchTab('config'));
-document.getElementById('cfg-select').addEventListener('change', loadConfig);
-document.getElementById('cfg-refresh').addEventListener('click', loadConfig);
+on('tab-logs', 'click', () => switchTab('logs'));
+on('tab-audit', 'click', () => switchTab('audit'));
+on('tab-maint', 'click', () => switchTab('maint'));
+on('tab-config', 'click', () => switchTab('config'));
+on('log-filter', 'input', renderLog);
+on('net-refresh', 'click', loadNetwork);
+on('log-select', 'change', loadLog);
+on('log-refresh', 'click', loadLog);
+on('audit-refresh', 'click', loadAudit);
+on('audit-status', 'change', loadAudit);
+on('audit-action', 'input', () => {
+  clearTimeout(auditDebounceTimer);
+  auditDebounceTimer = setTimeout(loadAudit, 280);
+});
+on('audit-action', 'keydown', (e) => {
+  if (e.key === 'Enter') {
+    clearTimeout(auditDebounceTimer);
+    loadAudit();
+  }
+});
+on('audit-clear', 'click', () => {
+  const st = $('audit-status');
+  const act = $('audit-action');
+  if (st) st.value = '';
+  if (act) act.value = '';
+  clearTimeout(auditDebounceTimer);
+  loadAudit();
+});
+on('maint-refresh', 'click', () => { loadMaintenance(); loadSettings(true); });
+on('cfg-select', 'change', loadConfig);
+on('cfg-refresh', 'click', loadConfig);
+
+on('logout-btn', 'click', async () => {
+  try {
+    const res = await fetch('/api/logout', { method: 'POST' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    window.location.href = '/login';
+  } catch (e) {
+    showToast(`Logout failed: ${e.message}`);
+  }
+});
 
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -261,7 +490,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '/' && !isTyping) {
     e.preventDefault();
     switchTab('logs');
-    const inp = document.getElementById('log-filter');
+    const inp = $('log-filter');
     if (inp) inp.focus();
     return;
   }
@@ -274,19 +503,23 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'r' || e.key === 'R') {
     refresh();
     loadNetwork();
-    if (!document.getElementById('log-content').classList.contains('hidden')) loadLog();
-    if (!document.getElementById('audit-panel').classList.contains('hidden')) loadAudit();
-    if (!document.getElementById('maint-panel').classList.contains('hidden')) loadMaintenance();
-    if (!document.getElementById('cfg-content').classList.contains('hidden')) loadConfig();
+    if (!$('log-content')?.classList.contains('hidden')) loadLog();
+    if (!$('audit-panel')?.classList.contains('hidden')) loadAudit();
+    if (!$('maint-panel')?.classList.contains('hidden')) loadMaintenance();
+    if (!$('cfg-content')?.classList.contains('hidden')) loadConfig();
     showToast('Refreshed');
   } else if (e.key === 'd' || e.key === 'D') {
-    document.getElementById('theme-toggle').click();
+    $('theme-toggle')?.click();
   } else if (e.key === '?') {
     showToast('Keys: 1-4 tabs · / filter · r refresh · d theme');
   }
 });
 
-const _audStatus = document.getElementById('audit-status');
-const _audAction = document.getElementById('audit-action');
-if (_audStatus) _audStatus.addEventListener('change', loadAudit);
-if (_audAction) _audAction.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadAudit(); });
+refresh();
+loadNetwork();
+loadLog();
+loadAudit();
+loadSettings(true);
+
+setInterval(() => { if (!document.hidden) refresh(); }, 3000);
+setInterval(() => { if (!document.hidden) loadNetwork(); }, 15000);
