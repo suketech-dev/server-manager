@@ -50,14 +50,22 @@ def _is_rate_limited(ip):
         FAILED_AUTH[ip] = hits
         return len(hits) >= MAX_AUTH_FAILS
 
-def _record_auth_fail(ip):
+def _record_auth_fail(ip, actor="unknown"):
     now = time.time()
+    blocked_now = False
     with RATE_LOCK:
-        hits = [t for t in FAILED_AUTH.get(ip, []) if now - t < AUTH_WINDOW_SEC]
+        hits = [t for t in FAILED_AUTH.get(ip, []) if now - t < RATE_WINDOW]
         hits.append(now)
         FAILED_AUTH[ip] = hits
-        if len(hits) == MAX_AUTH_FAILS:
-            storage.record_audit("security", "auth:lockout", ip, "blocked", "5 failed logins in 5m")
+        if len(hits) >= MAX_AUTH_FAILS:
+            blocked_now = True
+        # ล้าง IP เก่าที่หมดหน้าต่างเวลาแล้วกัน memory leak
+        stale_ips = [k for k, v in FAILED_AUTH.items() if not v or now - v[-1] >= RATE_WINDOW]
+        for k in stale_ips[:64]:
+            FAILED_AUTH.pop(k, None)
+    if blocked_now:
+        storage.record_audit(actor=actor, action="auth:ratelimit", target=ip, status="blocked", detail="Too many failed attempts")
+
 
 def _clear_auth_fail(ip):
     with RATE_LOCK:
