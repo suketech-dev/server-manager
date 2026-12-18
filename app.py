@@ -248,7 +248,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             fname, ctype = STATIC_FILES[parsed.path]
             self._serve_static(fname, ctype)
         elif parsed.path == "/api/stats":
-            self._send_json(200, metrics.get_system_stats())
+            stats = metrics.get_system_stats()
+            if stats.get("alerts"):
+                try:
+                    metrics.dispatch_alert_webhook(
+                        stats["alerts"],
+                        storage.get_settings(),
+                        stats.get("hostname", os.uname().nodename),
+                        storage.record_audit,
+                    )
+                except Exception:
+                    pass
+            self._send_json(200, stats)
         elif parsed.path == "/api/metrics/history":
             qs = parse_qs(parsed.query)
             rng = qs.get("range", ["1h"])[0].strip().lower()
@@ -399,7 +410,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload = {
                 "event": "test",
                 "hostname": os.uname().nodename,
-                "message": "Alpine Server Studio v3.0.0 test webhook",
+                "message": "Alpine Server Studio v3.0.1 test webhook",
             }
             ok, detail = metrics.send_webhook_payload(url, payload, timeout=5)
             status_lbl = "ok" if ok else ("blocked" if str(detail).startswith("blocked:") else "error")
@@ -462,7 +473,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     storage.init_db()
-    print(f"Server Studio (v3.0.0 Alerts + CSV) running on http://{HOST}:{PORT}", flush=True)
+    print(f"Server Studio (v3.0.1 Alerts + CSV) running on http://{HOST}:{PORT}", flush=True)
     if AUTH_PASS == "change-me-now":
         print("[SECURITY] WARNING: AUTH_PASS is still set to default! Change it immediately.", flush=True)
     http.server.ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

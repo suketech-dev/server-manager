@@ -282,7 +282,9 @@ def validate_webhook_url(url):
             try:
                 ip_obj = ipaddress.ip_address(ip_str)
             except ValueError:
-                continue
+                return False, "Invalid resolved webhook IP address"
+            if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped:
+                ip_obj = ip_obj.ipv4_mapped
             if (ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local
                     or ip_obj.is_multicast or ip_obj.is_reserved or ip_obj.is_unspecified):
                 return False, f"Blocked private/internal webhook IP ({ip_str})"
@@ -308,7 +310,7 @@ def send_webhook_payload(url, payload, timeout=5):
         method="POST",
         headers={
             "Content-Type": "application/json",
-            "User-Agent": "AlpineServerStudio/2.5.0",
+            "User-Agent": "AlpineServerStudio/3.0.1",
         },
     )
     try:
@@ -356,7 +358,7 @@ def dispatch_alert_webhook(alerts, settings, hostname, audit_fn=None):
         "hostname": hostname,
         "alerts": list(alerts),
         "ts": int(now),
-        "source": "alpine-server-studio/2.5.0",
+        "source": "alpine-server-studio/3.0.1",
     }
 
     def _worker():

@@ -1,4 +1,4 @@
-# Alpine Server Studio (`v3.0.0`)
+# Alpine Server Studio (`v3.0.1`)
 
 Lightweight, zero-dependency server management console for **Alpine Linux** (Python 3 stdlib · SQLite WAL · Vanilla HTML/CSS/JS · OpenRC · Caddy HTTPS).
 
