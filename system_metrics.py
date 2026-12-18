@@ -181,3 +181,35 @@ def build_backup_payload(base_dir):
         except Exception as e:
             files[label] = f"(error reading {path}: {e})"
     return {"hostname": os.uname().nodename, "files": files}
+
+def get_maintenance_info():
+    apk_updates = []
+    try:
+        res = subprocess.run(["apk", "version", "-l", "<"], capture_output=True, text=True, timeout=4)
+        if res.returncode == 0:
+            for line in res.stdout.splitlines():
+                line = line.strip()
+                if line and not line.startswith("Installed:"):
+                    apk_updates.append(line)
+    except Exception:
+        pass
+
+    disk_dirs = []
+    for path in ["/var/log", "/tmp", "/root", "/etc", "/usr"]:
+        if os.path.exists(path):
+            try:
+                res = subprocess.run(["du", "-sh", path], capture_output=True, text=True, timeout=3)
+                if res.returncode == 0 and res.stdout.strip():
+                    disk_dirs.append({"path": path, "size": res.stdout.strip().split()[0]})
+            except Exception:
+                disk_dirs.append({"path": path, "size": "-"})
+
+    crons = []
+    if os.path.exists("/etc/crontabs/root"):
+        try:
+            with open("/etc/crontabs/root", "r", encoding="utf-8", errors="replace") as f:
+                crons = [line.strip() for line in f if line.strip() and not line.strip().startswith("#")]
+        except Exception:
+            pass
+
+    return {"apk_updates": apk_updates[:20], "apk_count": len(apk_updates), "disk_dirs": disk_dirs, "crons": crons[:15]}

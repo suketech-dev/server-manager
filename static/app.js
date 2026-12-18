@@ -175,3 +175,8 @@ function switchTab(tab) {
 
 document.getElementById('tab-maint').addEventListener('click', () => switchTab('maint'));
 document.getElementById('maint-refresh').addEventListener('click', loadMaintenance);
+
+document.getElementById('logout-btn').addEventListener('click', async () => {
+  await fetch('/api/logout', { method: 'POST' });
+  window.location.href = '/login';
+});

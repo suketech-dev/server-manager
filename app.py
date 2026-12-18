@@ -1,11 +1,16 @@
 import base64
 import hmac
+from http.cookies import SimpleCookie
 import http.server
 import json
 import os
+import secrets
 import signal
 import subprocess
 import sys
+import threading
+import time
+import traceback
 from urllib.parse import parse_qs, urlparse
 
 import storage
@@ -19,17 +24,95 @@ PORT = int(os.environ.get("PORT", "8000"))
 AUTH_USER = os.environ.get("AUTH_USER", "admin")
 AUTH_PASS = os.environ.get("AUTH_PASS", "change-me-now")
 
+MAX_BODY_BYTES = 16384  # 16 KB
+RATE_LOCK = threading.Lock()
+FAILED_AUTH = {}
+MAX_AUTH_FAILS = 5
+AUTH_WINDOW_SEC = 300
+
+SESSION_LOCK = threading.Lock()
+SESSIONS = {}
+SESSION_TTL_SEC = 43200
+SESSION_COOKIE = "studio_session"
+
 STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/static/style.css": ("style.css", "text/css; charset=utf-8"),
     "/static/app.js": ("app.js", "application/javascript; charset=utf-8"),
 }
 
+def _is_rate_limited(ip):
+    now = time.time()
+    with RATE_LOCK:
+        hits = [t for t in FAILED_AUTH.get(ip, []) if now - t < AUTH_WINDOW_SEC]
+        FAILED_AUTH[ip] = hits
+        return len(hits) >= MAX_AUTH_FAILS
+
+def _record_auth_fail(ip):
+    now = time.time()
+    with RATE_LOCK:
+        hits = [t for t in FAILED_AUTH.get(ip, []) if now - t < AUTH_WINDOW_SEC]
+        hits.append(now)
+        FAILED_AUTH[ip] = hits
+        if len(hits) == MAX_AUTH_FAILS:
+            storage.record_audit("security", "auth:lockout", ip, "blocked", "5 failed logins in 5m")
+
+def _clear_auth_fail(ip):
+    with RATE_LOCK:
+        FAILED_AUTH.pop(ip, None)
+
+def _create_session(user):
+    token = secrets.token_urlsafe(32)
+    with SESSION_LOCK:
+        SESSIONS[token] = {"user": user, "exp": time.time() + SESSION_TTL_SEC}
+    return token
+
+def _get_session_user(token):
+    if not token:
+        return None
+    now = time.time()
+    with SESSION_LOCK:
+        data = SESSIONS.get(token)
+        if not data:
+            return None
+        if data["exp"] < now:
+            SESSIONS.pop(token, None)
+            return None
+        return data["user"]
+
+def _delete_session(token):
+    if token:
+        with SESSION_LOCK:
+            SESSIONS.pop(token, None)
+
 class Handler(http.server.BaseHTTPRequestHandler):
+    def _client_ip(self):
+        fwd = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        return fwd or self.client_address[0]
+
+    def _cookie_token(self):
+        raw = self.headers.get("Cookie", "")
+        if not raw:
+            return None
+        c = SimpleCookie()
+        try:
+            c.load(raw)
+            return c[SESSION_COOKIE].value if SESSION_COOKIE in c else None
+        except Exception:
+            return None
+
+    def _send_security_headers(self, is_api=False):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        if is_api:
+            self.send_header("Cache-Control", "no-store")
+
     def _send_json(self, code, payload, extra_headers=None):
         data = json.dumps(payload, indent=2).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
+        self._send_security_headers(is_api=True)
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
@@ -43,40 +126,90 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 data = f.read()
             self.send_response(200)
             self.send_header("Content-Type", content_type)
+            self._send_security_headers(is_api=False)
             self.end_headers()
             self.wfile.write(data)
         except FileNotFoundError:
             self._send_json(404, {"error": "Static file not found"})
 
-    def _auth_user(self):
-        header = self.headers.get("Authorization", "")
-        if not header.startswith("Basic "):
+    def _redirect(self, location):
+        self.send_response(302)
+        self._send_security_headers(is_api=False)
+        self.send_header("Location", location)
+        self.end_headers()
+
+    def _read_json_body(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length"})
+            return None
+        if length < 0 or length > MAX_BODY_BYTES:
+            self._send_json(413, {"error": "Payload too large"})
             return None
         try:
-            decoded = base64.b64decode(header[6:].strip()).decode("utf-8")
-            user, passwd = decoded.split(":", 1)
-            if hmac.compare_digest(user, AUTH_USER) and hmac.compare_digest(passwd, AUTH_PASS):
-                return user
+            raw = self.rfile.read(length).decode("utf-8")
+            return json.loads(raw) if raw else {}
         except Exception:
-            pass
+            self._send_json(400, {"error": "Invalid JSON"})
+            return None
+
+    def _authenticate(self, is_api=True):
+        user = _get_session_user(self._cookie_token())
+        if user:
+            return user
+
+        ip = self._client_ip()
+        header = self.headers.get("Authorization", "")
+        if header.startswith("Basic "):
+            if _is_rate_limited(ip):
+                self._send_json(429, {"error": "Too many failed login attempts."})
+                return None
+            try:
+                decoded = base64.b64decode(header[6:].strip()).decode("utf-8")
+                u, p = decoded.split(":", 1)
+                if hmac.compare_digest(u, AUTH_USER) and hmac.compare_digest(p, AUTH_PASS):
+                    _clear_auth_fail(ip)
+                    return u
+            except Exception:
+                pass
+            _record_auth_fail(ip)
+
+        if is_api:
+            self._send_json(401, {"error": "Unauthorized"})
+        else:
+            self._redirect("/login")
         return None
 
-    def _require_auth(self):
-        self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="Alpine Server Studio"')
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(b"Unauthorized")
-
     def do_GET(self):
+        try:
+            self._handle_get()
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            try:
+                self._send_json(500, {"error": "Internal server error"})
+            except Exception:
+                pass
+
+    def _handle_get(self):
         parsed = urlparse(self.path)
         if parsed.path == "/healthz":
             self._send_json(200, {"status": "ok"})
             return
-        actor = self._auth_user()
-        if not actor:
-            self._require_auth()
+        if parsed.path == "/login":
+            if _get_session_user(self._cookie_token()):
+                self._redirect("/")
+            else:
+                self._serve_static("login.html", "text/html; charset=utf-8")
             return
+        if parsed.path == "/static/style.css":
+            self._serve_static("style.css", "text/css; charset=utf-8")
+            return
+
+        actor = self._authenticate(is_api=parsed.path.startswith("/api/"))
+        if not actor:
+            return
+
         if parsed.path in STATIC_FILES:
             fname, ctype = STATIC_FILES[parsed.path]
             self._serve_static(fname, ctype)
@@ -86,6 +219,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, metrics.get_network_info())
         elif parsed.path == "/api/audit":
             self._send_json(200, {"items": storage.get_audit_logs(30)})
+        elif parsed.path == "/api/maintenance":
+            self._send_json(200, metrics.get_maintenance_info())
         elif parsed.path == "/api/backup":
             storage.record_audit(actor, "backup", "config", "ok")
             self._send_json(200, metrics.build_backup_payload(BASE_DIR), {"Content-Disposition": 'attachment; filename="server-studio-backup.json"'})
@@ -98,17 +233,55 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Not found"})
 
     def do_POST(self):
-        parsed = urlparse(self.path)
-        actor = self._auth_user()
-        if not actor:
-            self._require_auth()
-            return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            self._handle_post()
         except Exception:
-            self._send_json(400, {"error": "Invalid JSON"})
+            traceback.print_exc(file=sys.stderr)
+            try:
+                self._send_json(500, {"error": "Internal server error"})
+            except Exception:
+                pass
+
+    def _handle_post(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/login":
+            ip = self._client_ip()
+            if _is_rate_limited(ip):
+                self._send_json(429, {"error": "Too many failed attempts. Try again in 5 minutes."})
+                return
+            body = self._read_json_body()
+            if body is None:
+                return
+            u, p = str(body.get("username", "")), str(body.get("password", ""))
+            if hmac.compare_digest(u, AUTH_USER) and hmac.compare_digest(p, AUTH_PASS):
+                _clear_auth_fail(ip)
+                token = _create_session(u)
+                storage.record_audit(u, "auth:login", ip, "ok")
+                secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+                cookie = f"{SESSION_COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION_TTL_SEC}{secure}"
+                self._send_json(200, {"ok": True, "user": u}, {"Set-Cookie": cookie})
+            else:
+                _record_auth_fail(ip)
+                storage.record_audit(u or "unknown", "auth:login", ip, "error", "invalid credentials")
+                self._send_json(401, {"error": "Invalid username or password"})
             return
+
+        if parsed.path == "/api/logout":
+            token = self._cookie_token()
+            user = _get_session_user(token) or "unknown"
+            _delete_session(token)
+            storage.record_audit(user, "auth:logout", self._client_ip(), "ok")
+            self._send_json(200, {"ok": True}, {"Set-Cookie": f"{SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"})
+            return
+
+        actor = self._authenticate(is_api=True)
+        if not actor:
+            return
+
+        body = self._read_json_body()
+        if body is None:
+            return
+
         if parsed.path == "/api/service":
             name, action = body.get("name"), body.get("action")
             if name not in metrics.ALLOWED_SERVICES or action not in ("start", "stop", "restart"):
@@ -131,22 +304,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 storage.record_audit(actor, f"service:{action}", name, "error", str(e))
                 self._send_json(500, {"error": str(e)})
         elif parsed.path == "/api/process/kill":
-            pid, cmd = body.get("pid"), str(body.get("cmd", ""))
+            pid = body.get("pid")
             if not isinstance(pid, int) or pid <= 1 or pid == metrics.SELF_PID:
                 self._send_json(400, {"error": "Cannot terminate protected PID"})
                 return
-            if cmd in metrics.PROTECTED_CMDS:
-                storage.record_audit(actor, "process:kill", f"{cmd}({pid})", "blocked", "protected process")
-                self._send_json(403, {"error": f"Protected process: {cmd}"})
+            real_cmd = metrics.get_process_comm(pid)
+            if real_cmd is None:
+                self._send_json(404, {"error": "Process not found"})
+                return
+            if real_cmd in metrics.PROTECTED_CMDS:
+                storage.record_audit(actor, "process:kill", f"{real_cmd}({pid})", "blocked", "protected process")
+                self._send_json(403, {"error": f"Protected process: {real_cmd}"})
                 return
             try:
                 os.kill(pid, signal.SIGTERM)
-                storage.record_audit(actor, "process:kill", f"{cmd}({pid})", "ok")
-                self._send_json(200, {"ok": True, "pid": pid})
+                storage.record_audit(actor, "process:kill", f"{real_cmd}({pid})", "ok")
+                self._send_json(200, {"ok": True, "pid": pid, "cmd": real_cmd})
             except ProcessLookupError:
                 self._send_json(404, {"error": "Process not found"})
             except Exception as e:
-                storage.record_audit(actor, "process:kill", f"{cmd}({pid})", "error", str(e))
+                storage.record_audit(actor, "process:kill", f"{real_cmd}({pid})", "error", str(e))
                 self._send_json(500, {"error": str(e)})
         else:
             self._send_json(404, {"error": "Not found"})
@@ -157,5 +334,5 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     storage.init_db()
-    print(f"Server Studio (v1.6 SQLite + Audit) running on http://0.0.0.0:{PORT}", flush=True)
+    print(f"Server Studio (v2.1.1 Hardened) running on http://{HOST}:{PORT}", flush=True)
     http.server.ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
