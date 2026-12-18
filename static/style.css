@@ -591,3 +591,18 @@ html, body, .desktop-shell { height: 100%; }
 /* === System-wide Polish (v2.9.1) === */
 h2.win-title { margin: 0; font-size: inherit; }
 .cron-readonly-note { font-weight: 400; font-size: 12px; }
+
+/* dock-fix-v291 */
+.dock {
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 6px 4px;
+}
+.dock .nav-item {
+  padding: 5px 4px;
+  gap: 2px;
+}
+.dock .nav-item svg {
+  width: 18px;
+  height: 18px;
+}
