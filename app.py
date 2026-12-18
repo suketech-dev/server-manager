@@ -27,6 +27,7 @@ AUTH_USER = os.environ.get("AUTH_USER", "admin")
 AUTH_PASS = os.environ.get("AUTH_PASS", "change-me-now")
 
 MAX_BODY_BYTES = 16384  # 16 KB
+TRUSTED_PROXIES = {x.strip() for x in os.environ.get("TRUSTED_PROXIES", "127.0.0.1,::1").split(",") if x.strip()}
 RATE_LOCK = threading.Lock()
 FAILED_AUTH = {}
 MAX_AUTH_FAILS = 5
@@ -47,7 +48,10 @@ def _is_rate_limited(ip):
     now = time.time()
     with RATE_LOCK:
         hits = [t for t in FAILED_AUTH.get(ip, []) if now - t < AUTH_WINDOW_SEC]
-        FAILED_AUTH[ip] = hits
+        if hits:
+            FAILED_AUTH[ip] = hits
+        else:
+            FAILED_AUTH.pop(ip, None)
         return len(hits) >= MAX_AUTH_FAILS
 
 def _record_auth_fail(ip, actor="unknown"):
@@ -107,8 +111,12 @@ def _sanitize_csv_rows(rows, fields):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def _client_ip(self):
-        fwd = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-        return fwd or self.client_address[0]
+        peer = self.client_address[0] if self.client_address else "unknown"
+        if peer in TRUSTED_PROXIES:
+            xff = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            if xff:
+                return xff[:64]
+        return peer
 
     def _cookie_token(self):
         raw = self.headers.get("Cookie", "")
@@ -247,7 +255,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"items": storage.get_audit_logs(limit=limit, action=action, status=status)})
         elif parsed.path == "/api/maintenance":
             self._send_json(200, metrics.get_maintenance_info())
-        elif parsed.path == "/api/settings":
+        elif parsed.path == "/api/settings/test-webhook":
+            cfg = storage.get_settings()
+            url = str(cfg.get("webhook_url", "") or "").strip()
+            if not url:
+                self._send_json(400, {"error": "No webhook_url configured"})
+                return
+            payload = {
+                "event": "test",
+                "hostname": os.uname().nodename,
+                "message": "Alpine Server Studio v2.5.0 test webhook",
+            }
+            ok, detail = metrics.send_webhook_payload(url, payload, timeout=5)
+            status_lbl = "ok" if ok else ("blocked" if str(detail).startswith("blocked:") else "error")
+            storage.record_audit(user, "webhook:test", self._client_ip(), status_lbl, detail)
+            if ok:
+                self._send_json(200, {"ok": True, "detail": detail})
+            else:
+                self._send_json(502, {"ok": False, "error": detail})
+            return
+
+        if parsed.path == "/api/settings":
             self._send_json(200, storage.get_settings())
         elif parsed.path == "/api/config":
             qs = parse_qs(parsed.query)

@@ -223,3 +223,11 @@ if [ -n "$PASS" ]; then
   curl -ks -u "$USER:$PASS" -X POST -H "Content-Type: application/json" -d "$ORIG_CFG" -o /dev/null "$HTTPS_BASE/api/settings"
   echo "   OK restored original settings"
 fi
+
+if [ -n "$PASS" ]; then
+  echo "15) Checking webhook SSRF guard (169.254.169.254 -> 400)..."
+  SSRF_CODE=$(curl -ks -u "$USER:$PASS" -X POST -H "Content-Type: application/json" \
+    -d '{"webhook_url":"http://169.254.169.254/latest/meta-data"}' \
+    -o /dev/null -w "%{http_code}" "$HTTPS_BASE/api/settings")
+  [ "$SSRF_CODE" = "400" ] && echo "   OK SSRF blocked (400)" || { echo "   FAIL SSRF expected 400 got $SSRF_CODE"; exit 1; }
+fi

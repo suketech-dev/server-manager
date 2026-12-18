@@ -56,12 +56,19 @@ function escapeHtml(s) {
   }[c]));
 }
 
-function setBar(id, pct) {
+let memAlertPct = 85;
+let diskAlertPct = 85;
+
+function setBar(id, pct, threshold) {
   const el = $(id);
   if (!el) return;
   const v = Math.min(Math.max(Number(pct) || 0, 0), 100);
+  const dangerAt = Number.isFinite(Number(threshold)) ? Number(threshold) : 85;
+  const warnAt = Math.max(10, dangerAt - 15);
   el.style.width = v + '%';
-  el.style.background = v >= 85 ? 'var(--danger)' : v >= 70 ? 'var(--warn)' : 'var(--bar-fill)';
+  el.style.background = v >= dangerAt ? 'var(--color-danger, var(--danger, #c7162b))'
+    : v >= warnAt ? 'var(--color-warn, var(--warn, #a65200))'
+    : 'var(--color-accent, var(--bar-fill, #e95420))';
 }
 
 function drawSpark(id, data, maxOverride) {
@@ -129,10 +136,10 @@ async function refresh() {
     setText('load', d.load);
     setText('mem-pct', d.mem.pct + '%');
     setText('mem-sub', `${d.mem.used} / ${d.mem.total} MB`);
-    setBar('mem-bar', d.mem.pct);
+    setBar('mem-bar', d.mem.pct, memAlertPct);
     setText('disk-pct', d.disk.pct + '%');
     setText('disk-sub', `${d.disk.used} / ${d.disk.total} GB`);
-    setBar('disk-bar', d.disk.pct);
+    setBar('disk-bar', d.disk.pct, diskAlertPct);
 
     const alertBar = $('alert-bar');
     if (alertBar) {
@@ -328,7 +335,9 @@ async function loadSettings(force = false) {
     const dk = $('cfg-disk');
     const wh = $('cfg-webhook');
     const cd = $('cfg-cd');
-    if (m) m.value = d.mem_alert_pct ?? 85;
+    memAlertPct = Number(d.mem_alert_pct ?? 85);
+    diskAlertPct = Number(d.disk_alert_pct ?? 85);
+    if (m) m.value = memAlertPct;
     if (dk) dk.value = d.disk_alert_pct ?? 85;
     if (wh) wh.value = d.webhook_url ?? '';
     if (cd) cd.value = d.webhook_cooldown_sec ?? 300;
@@ -390,6 +399,8 @@ on('cfg-form', 'submit', async (e) => {
     if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
 
     settingsDirty = false;
+    memAlertPct = Number(d.mem_alert_pct ?? memAlertPct);
+    diskAlertPct = Number(d.disk_alert_pct ?? diskAlertPct);
     const whStatus = d.webhook_url ? 'Webhook ON' : 'Webhook OFF';
     showToast(`Saved: RAM>=${d.mem_alert_pct}% Disk>=${d.disk_alert_pct}% CD=${d.webhook_cooldown_sec}s (${whStatus})`);
     setTimeout(refresh, 300);
@@ -611,3 +622,23 @@ window.addEventListener('hashchange', () => {
 
 // Apply initial view from URL hash (defaults to #overview)
 setView((window.location.hash || '#overview').replace(/^#/, ''), false);
+
+
+on('cfg-test-wh', 'click', async () => {
+  const btn = $('cfg-test-wh');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/api/settings/test-webhook', { method: 'POST' });
+    const d = await readJsonSafe(res);
+    if (res.ok && d.ok) {
+      showToast(`Test webhook OK (${d.detail || '200'})`);
+    } else {
+      showToast(`Test webhook failed: ${d.error || res.status}`);
+    }
+    setTimeout(loadAudit, 400);
+  } catch (e) {
+    showToast(`Test webhook error: ${e.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});

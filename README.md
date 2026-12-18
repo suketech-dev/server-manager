@@ -1,4 +1,4 @@
-# Alpine Server Studio (v2.4.0)
+# Alpine Server Studio (v2.5.0)
 
 Lightweight, zero-dependency server management console for Alpine Linux (OpenRC) built with Python 3 Standard Library, SQLite, and Vanilla HTML/CSS/JS behind Caddy HTTPS Reverse Proxy.
 
@@ -6,10 +6,10 @@ Lightweight, zero-dependency server management console for Alpine Linux (OpenRC)
 - **Live System Telemetry:** Load Average, RAM, Disk, and persistent SQLite (`studio.db`) Sparklines.
 - **Process & Service Control:** Manage OpenRC services (`start`/`stop`/`restart`) and terminate processes (`SIGTERM`) with protected system guards and event-delegated UI actions.
 - **Network & Logs:** Interfaces, listening ports, and Live Log Viewer with real-time search filter.
-- **Audit Trail & Filters (v2.4.0):** SQLite action audit log with status/action filters, debounced search, clear button, and inline detail view.
-- **Maintenance & Alert Settings (v2.4.0):** APK update checker, disk breakdown, root cron viewer, configurable RAM/Disk thresholds, and webhook alerts with cooldown (`30–86400s`).
+- **Audit Trail & Filters (v2.5.0):** SQLite action audit log with status/action filters, debounced search, clear button, and inline detail view.
+- **Maintenance & Alert Settings (v2.5.0):** APK update checker, disk breakdown, root cron viewer, configurable RAM/Disk thresholds, and webhook alerts with cooldown (`30–86400s`).
 - **Read-Only Config Viewer & Shortcuts (v2.3.0):** Allowlisted config viewer (`/etc/hosts`, `/etc/resolv.conf`, `/etc/network/interfaces`, `/etc/caddy/Caddyfile`) and keyboard shortcuts (`1–4` tabs, `/` filter, `r` refresh, `d` theme, `?` help).
-- **CSV Export & Backup Integrity (v2.2.0–v2.4.0):** Formula-injection-safe CSV exports (`metrics`, `audit`) and config backups with `sha256` checksum and automatic `AUTH_PASS` redaction.
+- **CSV Export & Backup Integrity (v2.2.0–v2.5.0):** Formula-injection-safe CSV exports (`metrics`, `audit`) and config backups with `sha256` checksum and automatic `AUTH_PASS` redaction.
 - **Security Hardened:**
   - Custom `/login` page with `HttpOnly; SameSite=Lax; Secure` session cookies (12h TTL)
   - Brute-force rate limiter (5 failed attempts / 5 min)
@@ -63,6 +63,7 @@ All `/api/*` endpoints (except `/api/login` and `/api/logout`) require a valid S
 | `GET` | `/api/maintenance` | APK updates, disk breakdown, root cron jobs |
 | `GET` | `/api/settings` | Read alert thresholds, webhook URL, and cooldown |
 | `POST` | `/api/settings` | Update alert thresholds, webhook URL, and cooldown |
+| `POST` | `/api/settings/test-webhook` | Send a test webhook payload and log result in audit trail |
 | `GET` | `/api/config?file=...` | Read allowlisted config file (read-only) |
 | `GET` | `/api/export?type=...` | Export `metrics` or `audit` as CSV |
 | `GET` | `/api/backup` | Download config backup (`AUTH_PASS` redacted, `sha256` included) |
