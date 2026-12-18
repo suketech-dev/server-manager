@@ -118,21 +118,16 @@ async function loadLog() {
 }
 async function loadAudit() {
   try {
-    const res = await fetch('/api/audit');
+    const st = (document.getElementById('audit-status') || {}).value || '';
+    const act = ((document.getElementById('audit-action') || {}).value || '').trim();
+    const qs = new URLSearchParams({ limit: '50' });
+    if (st) qs.set('status', st);
+    if (act) qs.set('action', act);
+    const res = await fetch('/api/audit?' + qs.toString());
     if (!res.ok) return;
     const d = await res.json();
     document.getElementById('audit-rows').innerHTML = (d.items || []).map(a => `<tr><td class="mono" style="color:var(--subtle)">${escapeHtml(a.time.slice(5))}</td><td><span class="pill-user">${escapeHtml(a.actor)}</span></td><td class="mono">${escapeHtml(a.action)}</td><td class="mono"><strong>${escapeHtml(a.target)}</strong></td><td><span class="badge ${escapeHtml(a.status)}" title="${escapeHtml(a.detail)}">${escapeHtml(a.status)}</span></td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--muted)">No actions recorded yet</td></tr>';
   } catch (e) {}
-}
-function switchTab(tab) {
-  const isLogs = tab === 'logs';
-  document.getElementById('tab-logs').classList.toggle('active', isLogs);
-  document.getElementById('tab-audit').classList.toggle('active', !isLogs);
-  document.getElementById('log-toolbar').classList.toggle('hidden', !isLogs);
-  document.getElementById('audit-toolbar').classList.toggle('hidden', isLogs);
-  document.getElementById('log-content').classList.toggle('hidden', !isLogs);
-  document.getElementById('audit-panel').classList.toggle('hidden', isLogs);
-  if (!isLogs) loadAudit();
 }
 document.getElementById('tab-logs').addEventListener('click', () => switchTab('logs'));
 document.getElementById('tab-audit').addEventListener('click', () => switchTab('audit'));
@@ -158,20 +153,6 @@ async function loadMaintenance() {
   } catch (e) {}
 }
 
-function switchTab(tab) {
-  const isLogs = tab === 'logs', isAudit = tab === 'audit', isMaint = tab === 'maint';
-  document.getElementById('tab-logs').classList.toggle('active', isLogs);
-  document.getElementById('tab-audit').classList.toggle('active', isAudit);
-  document.getElementById('tab-maint').classList.toggle('active', isMaint);
-  document.getElementById('log-toolbar').classList.toggle('hidden', !isLogs);
-  document.getElementById('audit-toolbar').classList.toggle('hidden', !isAudit);
-  document.getElementById('maint-toolbar').classList.toggle('hidden', !isMaint);
-  document.getElementById('log-content').classList.toggle('hidden', !isLogs);
-  document.getElementById('audit-panel').classList.toggle('hidden', !isAudit);
-  document.getElementById('maint-panel').classList.toggle('hidden', !isMaint);
-  if (isAudit) loadAudit();
-  if (isMaint) loadMaintenance();
-}
 
 document.getElementById('tab-maint').addEventListener('click', () => switchTab('maint'));
 document.getElementById('maint-refresh').addEventListener('click', loadMaintenance);
@@ -198,25 +179,34 @@ async function loadSettings() {
     const d = await res.json();
     const m = document.getElementById('cfg-mem');
     const dk = document.getElementById('cfg-disk');
+    const wh = document.getElementById('cfg-webhook');
+    const cd = document.getElementById('cfg-cd');
     if (m) m.value = d.mem_alert_pct;
     if (dk) dk.value = d.disk_alert_pct;
+    if (wh) wh.value = d.webhook_url || '';
+    if (cd) cd.value = d.webhook_cooldown_sec || 300;
   } catch (e) {}
 }
 
-document.getElementById('cfg-save').addEventListener('click', async () => {
-  const mem = Number(document.getElementById('cfg-mem').value);
-  const disk = Number(document.getElementById('cfg-disk').value);
-  try {
-    const res = await fetch('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mem_alert_pct: mem, disk_alert_pct: disk })
-    });
-    const d = await res.json();
-    showToast(res.ok ? `Saved alerts: RAM >= ${d.mem_alert_pct}%, Disk >= ${d.disk_alert_pct}%` : ('Error: ' + (d.error || res.status)));
-    setTimeout(refresh, 300);
-  } catch (e) { showToast('Failed to save settings'); }
-});
+const _cfgSave = document.getElementById('cfg-save');
+if (_cfgSave) {
+  _cfgSave.addEventListener('click', async () => {
+    const mem = Number((document.getElementById('cfg-mem') || {}).value || 85);
+    const disk = Number((document.getElementById('cfg-disk') || {}).value || 85);
+    const webhook_url = ((document.getElementById('cfg-webhook') || {}).value || '').trim();
+    const webhook_cooldown_sec = Number((document.getElementById('cfg-cd') || {}).value || 300);
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mem_alert_pct: mem, disk_alert_pct: disk, webhook_url, webhook_cooldown_sec })
+      });
+      const d = await res.json();
+      showToast(res.ok ? `Saved: RAM>=${d.mem_alert_pct}% Disk>=${d.disk_alert_pct}% CD=${d.webhook_cooldown_sec}s` : ('Error: ' + (d.error || res.status)));
+      setTimeout(refresh, 300);
+    } catch (e) { showToast('Failed to save settings'); }
+  });
+}
 
 loadSettings();
 
@@ -295,3 +285,8 @@ document.addEventListener('keydown', (e) => {
     showToast('Keys: 1-4 tabs · / filter · r refresh · d theme');
   }
 });
+
+const _audStatus = document.getElementById('audit-status');
+const _audAction = document.getElementById('audit-action');
+if (_audStatus) _audStatus.addEventListener('change', loadAudit);
+if (_audAction) _audAction.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadAudit(); });

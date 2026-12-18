@@ -75,7 +75,16 @@
           <select id="log-select"><option value="server-studio.err">server-studio.err</option><option value="server-studio.log">server-studio.log</option><option value="messages">messages</option></select>
           <button class="btn" id="log-refresh">Refresh</button>
         </div>
-        <div class="log-controls hidden" id="audit-toolbar"><button class="btn" id="audit-refresh">Refresh</button></div>
+        <div class="log-controls hidden" id="audit-toolbar">
+          <select id="audit-status">
+            <option value="">All status</option>
+            <option value="ok">ok</option>
+            <option value="blocked">blocked</option>
+            <option value="error">error</option>
+          </select>
+          <input class="filter-input" id="audit-action" type="text" placeholder="Action (e.g. webhook:alert)" style="max-width:190px">
+          <button class="btn" id="audit-refresh">Refresh</button>
+        </div>
         <div class="log-controls hidden" id="maint-toolbar"><button class="btn" id="maint-refresh">Refresh</button></div>
         <div class="log-controls hidden" id="cfg-toolbar">
           <select id="cfg-select">
@@ -100,11 +109,13 @@
             <pre class="log-box" id="maint-apk" style="min-height:110px;max-height:140px">Checking...</pre>
           </div>
         </div>
-        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin-bottom:12px;border:1px solid var(--border);border-radius:9px;background:var(--bg)">
+        <div class="cfg-bar">
           <div style="display:flex;align-items:center;gap:8px;font-size:12px">
             <span class="label">Alerts</span>
-            <label>RAM % <input id="cfg-mem" type="number" min="10" max="99" value="85" style="width:54px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)"></label>
-            <label>Disk % <input id="cfg-disk" type="number" min="10" max="99" value="85" style="width:54px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)"></label>
+            <label>RAM % <input id="cfg-mem" type="number" min="10" max="99" value="85" class="cfg-input cfg-pct"></label>
+            <label>Disk % <input id="cfg-disk" type="number" min="10" max="99" value="85" class="cfg-input cfg-pct"></label>
+            <input id="cfg-webhook" type="text" placeholder="https://alert.example.com/hook" class="cfg-input cfg-webhook">
+            <label>CD(s) <input id="cfg-cd" type="number" min="30" max="86400" value="300" class="cfg-input cfg-cd"></label>
             <button class="btn" id="cfg-save">Save</button>
           </div>
           <div style="display:flex;align-items:center;gap:6px">

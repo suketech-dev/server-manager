@@ -80,3 +80,22 @@ pre.log-box { margin: 0; padding: 12px 14px; border-radius: 10px; background: va
 .audit-wrap { max-height: 310px; overflow-y: auto; flex: 1; }
 #toast { position: fixed; right: 24px; bottom: 24px; background: var(--text); color: var(--bg); padding: 9px 14px; border-radius: 9px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,0.2); opacity: 0; transform: translateY(8px); pointer-events: none; transition: all .2s ease; z-index: 99; }
 #toast.show { opacity: 1; transform: translateY(0); }
+
+/* v2.4.0 layout polish */
+.log-controls { flex-wrap: wrap; gap: 6px; }
+.log-controls .filter-input { min-width: 140px; flex: 1 1 160px; }
+.cfg-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 10px 12px; margin-bottom: 12px;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--bg);
+}
+.cfg-bar > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.cfg-input {
+  padding: 4px 8px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}
+.cfg-pct { width: 60px; }
+.cfg-cd { width: 76px; }
+.cfg-webhook { width: 220px; max-width: 100%; flex: 1 1 180px; }
+.audit-wrap table { table-layout: fixed; width: 100%; }
+.audit-wrap td, .audit-wrap th { overflow-wrap: anywhere; word-break: break-word; }
