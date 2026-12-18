@@ -25,6 +25,7 @@
   --color-fg-inverse: #ffffff;
 
   --color-accent: #e95420;
+  --color-alert-line: #c7162b;
   --color-accent-hover: #d44616;
   --color-accent-soft: #fdece6;
 
@@ -70,6 +71,7 @@
 }
 
 [data-theme="dark"] {
+  --color-alert-line: #f87171;
   --color-sysbar-bg: #111111;
   --color-sysbar-fg: #f5f5f5;
   --color-sysbar-muted: #a6a6a6;
@@ -501,7 +503,7 @@ html, body, .desktop-shell { height: 100%; }
 }
 .hist-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   padding: 12px;
 }
@@ -510,7 +512,9 @@ html, body, .desktop-shell { height: 100%; }
   border: 1px solid var(--color-border);
   border-radius: 6px;
   padding: 10px 12px;
+  min-width: 0;
 }
+.hist-card.wide { grid-column: 1 / -1; }
 .hist-card-head {
   display: flex;
   justify-content: space-between;
@@ -521,8 +525,12 @@ html, body, .desktop-shell { height: 100%; }
 }
 .hist-title { font-weight: 600; font-size: 13px; color: var(--color-fg); }
 .hist-stats { font-size: 12px; font-variant-numeric: tabular-nums; }
+.hist-stats strong { color: var(--color-fg); font-weight: 600; }
 .hist-svg {
   width: 100%;
-  height: 180px;
+  height: 155px;
   display: block;
+}
+@media (max-width: 960px) {
+  .hist-grid { grid-template-columns: 1fr; }
 }

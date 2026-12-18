@@ -645,17 +645,23 @@ on('cfg-test-wh', 'click', async () => {
 /* === Metrics History & Trends (v2.6.0) === */
 let currentHistoryRange = '1h';
 let historyInFlight = false;
+let lastHistoryData = null;
+let historyResizeTimer = null;
 
-function formatStatSummary(s, unit = '') {
+function formatStatSummaryHtml(s, unit = '', decimals = 1) {
   if (!s || s.current === null || s.current === undefined) return 'No data yet';
-  return `Now ${s.current}${unit} · Avg ${s.avg}${unit} · Peak ${s.max}${unit} · Min ${s.min}${unit}`;
+  const f = (v) => (v === null || v === undefined ? '-' : Number(v).toFixed(decimals));
+  return `<strong>Now ${escapeHtml(f(s.current))}${escapeHtml(unit)}</strong> · Avg ${escapeHtml(f(s.avg))}${escapeHtml(unit)} · Peak ${escapeHtml(f(s.max))}${escapeHtml(unit)} · Min ${escapeHtml(f(s.min))}${escapeHtml(unit)}`;
 }
 
 function drawTrendChart(svgId, points, key, opts = {}) {
   const svg = $(svgId);
   if (!svg) return;
-  const W = 600, H = 180;
-  const padL = 42, padR = 12, padT = 12, padB = 24;
+  const W = Math.max(360, Math.round(svg.clientWidth || (svg.parentElement && svg.parentElement.clientWidth) || 640));
+  const H = 155;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+  const padL = 44, padR = 14, padT = 14, padB = 24;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
@@ -665,6 +671,7 @@ function drawTrendChart(svgId, points, key, opts = {}) {
     return;
   }
 
+  const decimals = opts.decimals !== undefined ? opts.decimals : 1;
   const vals = valid.map((pt) => Number(pt[key]));
   const maxVal = opts.fixedMax || Math.max(1.0, Math.max(...vals) * 1.15);
   const unit = opts.unit || '';
@@ -677,30 +684,56 @@ function drawTrendChart(svgId, points, key, opts = {}) {
     const y = yOf(gv).toFixed(1);
     const lbl = opts.fixedMax ? `${Math.round(gv)}${unit}` : gv.toFixed(2);
     gridSvg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--color-border)" stroke-width="1" stroke-dasharray="3,3" />`;
-    gridSvg += `<text x="${padL - 6}" y="${Number(y) + 4}" text-anchor="end" fill="var(--color-fg-muted)" font-size="10">${escapeHtml(lbl)}</text>`;
+    gridSvg += `<text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" fill="var(--color-fg-muted)" font-size="11">${escapeHtml(lbl)}</text>`;
   });
 
   let threshSvg = '';
   if (opts.threshold && Number.isFinite(opts.threshold) && opts.threshold > 0 && opts.threshold <= maxVal) {
     const ty = yOf(opts.threshold).toFixed(1);
-    threshSvg = `<line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="#c7162b" stroke-width="1.2" stroke-dasharray="5,4" />`
-      + `<text x="${W - padR - 4}" y="${Number(ty) - 4}" text-anchor="end" fill="#c7162b" font-size="10">Alert ${opts.threshold}%</text>`;
+    threshSvg = `<line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="var(--color-alert-line, #f87171)" stroke-width="1.3" stroke-dasharray="5,4" />`
+      + `<text x="${W - padR - 4}" y="${Number(ty) - 5}" text-anchor="end" fill="var(--color-alert-line, #f87171)" font-size="11" font-weight="600">Alert ${opts.threshold}%</text>`;
   }
 
   const coords = valid.map((pt, i) => `${xOf(i).toFixed(1)},${yOf(Number(pt[key])).toFixed(1)}`);
   const polyLine = coords.join(' ');
   const areaPts = `${padL},${padT + plotH} ${polyLine} ${W - padR},${padT + plotH}`;
 
+  const lastX = xOf(valid.length - 1).toFixed(1);
+  const lastY = yOf(vals[vals.length - 1]).toFixed(1);
+  const endDot = `<circle cx="${lastX}" cy="${lastY}" r="3.5" fill="var(--color-accent)" stroke="var(--color-surface)" stroke-width="1.5" />`;
+
+  let hoverDots = '';
+  valid.forEach((pt, i) => {
+    const cx = xOf(i).toFixed(1);
+    const cy = yOf(Number(pt[key])).toFixed(1);
+    const tip = `${pt.label || ''} — ${Number(pt[key]).toFixed(decimals)}${unit}`;
+    hoverDots += `<circle cx="${cx}" cy="${cy}" r="6" fill="transparent"><title>${escapeHtml(tip)}</title></circle>`;
+  });
+
   const firstLbl = escapeHtml(valid[0].label || '');
   const midLbl = escapeHtml(valid[Math.floor(valid.length / 2)].label || '');
   const lastLbl = escapeHtml(valid[valid.length - 1].label || '');
   const xLabels = `
-    <text x="${padL}" y="${H - 6}" text-anchor="start" fill="var(--color-fg-muted)" font-size="10">${firstLbl}</text>
-    <text x="${(padL + W - padR) / 2}" y="${H - 6}" text-anchor="middle" fill="var(--color-fg-muted)" font-size="10">${midLbl}</text>
-    <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="var(--color-fg-muted)" font-size="10">${lastLbl}</text>
+    <text x="${padL}" y="${H - 5}" text-anchor="start" fill="var(--color-fg-muted)" font-size="11">${firstLbl}</text>
+    <text x="${(padL + W - padR) / 2}" y="${H - 5}" text-anchor="middle" fill="var(--color-fg-muted)" font-size="11">${midLbl}</text>
+    <text x="${W - padR}" y="${H - 5}" text-anchor="end" fill="var(--color-fg-muted)" font-size="11">${lastLbl}</text>
   `;
 
-  svg.innerHTML = `${gridSvg}${threshSvg}<polygon points="${areaPts}" fill="var(--spark-fill)" /><polyline points="${polyLine}" fill="none" stroke="var(--color-accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />${xLabels}`;
+  svg.innerHTML = `${gridSvg}${threshSvg}<polygon points="${areaPts}" fill="rgba(233, 84, 32, 0.18)" /><polyline points="${polyLine}" fill="none" stroke="var(--color-accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />${endDot}${hoverDots}${xLabels}`;
+}
+
+function renderHistoryCharts(d) {
+  if (!d) return;
+  const loadEl = $('hist-load-stats');
+  const memEl = $('hist-mem-stats');
+  const diskEl = $('hist-disk-stats');
+  if (loadEl) loadEl.innerHTML = formatStatSummaryHtml(d.summary && d.summary.load1, '', 2);
+  if (memEl) memEl.innerHTML = formatStatSummaryHtml(d.summary && d.summary.mem_pct, '%', 1);
+  if (diskEl) diskEl.innerHTML = formatStatSummaryHtml(d.summary && d.summary.disk_pct, '%', 1);
+
+  drawTrendChart('hist-load-svg', d.points, 'load1', { decimals: 2 });
+  drawTrendChart('hist-mem-svg', d.points, 'mem_pct', { fixedMax: 100, unit: '%', decimals: 1, threshold: memAlertPct });
+  drawTrendChart('hist-disk-svg', d.points, 'disk_pct', { fixedMax: 100, unit: '%', decimals: 1, threshold: diskAlertPct });
 }
 
 async function loadHistory(range) {
@@ -718,14 +751,9 @@ async function loadHistory(range) {
     const d = await readJsonSafe(res);
     if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
 
+    lastHistoryData = d;
     setText('hist-meta', `${d.sample_count || 0} samples · ${d.points ? d.points.length : 0} buckets (${d.bucket_sec}s)`);
-    setText('hist-load-stats', formatStatSummary(d.summary && d.summary.load1, ''));
-    setText('hist-mem-stats', formatStatSummary(d.summary && d.summary.mem_pct, '%'));
-    setText('hist-disk-stats', formatStatSummary(d.summary && d.summary.disk_pct, '%'));
-
-    drawTrendChart('hist-load-svg', d.points, 'load1', {});
-    drawTrendChart('hist-mem-svg', d.points, 'mem_pct', { fixedMax: 100, unit: '%', threshold: memAlertPct });
-    drawTrendChart('hist-disk-svg', d.points, 'disk_pct', { fixedMax: 100, unit: '%', threshold: diskAlertPct });
+    renderHistoryCharts(d);
   } catch (e) {
     setText('hist-meta', `Error: ${e.message}`);
     showToast(`Failed to load history: ${e.message}`);
@@ -734,8 +762,14 @@ async function loadHistory(range) {
   }
 }
 
+window.addEventListener('resize', () => {
+  const sec = $('sec-history');
+  if (!sec || sec.classList.contains('hidden') || !lastHistoryData) return;
+  clearTimeout(historyResizeTimer);
+  historyResizeTimer = setTimeout(() => renderHistoryCharts(lastHistoryData), 150);
+});
+
 on('hist-1h', 'click', () => loadHistory('1h'));
 on('hist-6h', 'click', () => loadHistory('6h'));
 on('hist-24h', 'click', () => loadHistory('24h'));
 on('hist-refresh', 'click', () => loadHistory());
-

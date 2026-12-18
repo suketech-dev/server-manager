@@ -142,7 +142,7 @@ def get_system_stats():
         except Exception:
             status = "unknown"
         services.append({"name": svc, "status": status, "protected": svc in PROTECTED_SERVICES})
-    storage.record_metric(load1, mem_pct)
+    storage.record_metric(load1, mem_pct, disk_pct)
     history = storage.get_metric_history(40)
     cfg = storage.get_settings()
     alerts = []
