@@ -529,3 +529,85 @@ loadSettings(true);
 
 setInterval(() => { if (!document.hidden) refresh(); }, 3000);
 setInterval(() => { if (!document.hidden) loadNetwork(); }, 15000);
+
+/* === Hash View Router === */
+const _validViews = new Set(['overview', 'compute', 'network', 'logs', 'audit', 'maint', 'config']);
+const _fastTabViews = new Set(['logs', 'audit', 'maint', 'config']);
+
+function setView(view, updateHash = true) {
+  const v = _validViews.has(view) ? view : 'overview';
+  const secOverview = $('sec-overview');
+  const secCompute = $('sec-compute');
+  const secNetwork = $('sec-network');
+  const secFastTabs = $('sec-fasttabs');
+
+  const isOverview = v === 'overview';
+  const isCompute = v === 'compute';
+  const isNetwork = v === 'network';
+  const isFastTab = _fastTabViews.has(v);
+
+  if (secOverview) secOverview.classList.toggle('hidden', !isOverview);
+  if (secCompute) secCompute.classList.toggle('hidden', !(isOverview || isCompute));
+  if (secNetwork) secNetwork.classList.toggle('hidden', !(isOverview || isNetwork));
+  if (secFastTabs) secFastTabs.classList.toggle('hidden', !isFastTab);
+
+  // Sync sidebar active item
+  document.querySelectorAll('.erp-nav .nav-item[data-view]').forEach((el) => {
+    const active = el.getAttribute('data-view') === v;
+    el.classList.toggle('active', active);
+    if (active) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  });
+
+  if (isFastTab) {
+    switchTab(v);
+  } else if (isNetwork) {
+    loadNetwork();
+  } else if (isOverview) {
+    refresh();
+  }
+
+  if (updateHash && window.location.hash !== '#' + v) {
+    window.history.pushState(null, '', '#' + v);
+  }
+}
+
+// Intercept sidebar clicks for instant SPA switching
+document.querySelectorAll('.erp-nav .nav-item[data-view]').forEach((el) => {
+  el.addEventListener('click', (e) => {
+    e.preventDefault();
+    setView(el.getAttribute('data-view'), true);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  });
+});
+
+// Keep sidebar & hash in sync when clicking FastTab buttons inside #sec-fasttabs
+[
+  ['tab-logs', 'logs'],
+  ['tab-audit', 'audit'],
+  ['tab-maint', 'maint'],
+  ['tab-config', 'config'],
+].forEach(([btnId, viewName]) => {
+  on(btnId, 'click', () => setView(viewName, true));
+});
+
+// Keyboard shortcuts: 0/o -> overview, 1-4 -> modules
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (e.key === '0' || e.key === 'o' || e.key === 'O') setView('overview', true);
+  else if (e.key === '1') setView('logs', true);
+  else if (e.key === '2') setView('audit', true);
+  else if (e.key === '3') setView('maint', true);
+  else if (e.key === '4') setView('config', true);
+  else if (e.key === '/') { setView('logs', true); const inp = $('log-filter'); if (inp) inp.focus(); }
+});
+
+window.addEventListener('hashchange', () => {
+  const h = (window.location.hash || '#overview').replace(/^#/, '');
+  setView(h, false);
+});
+
+// Apply initial view from URL hash (defaults to #overview)
+setView((window.location.hash || '#overview').replace(/^#/, ''), false);

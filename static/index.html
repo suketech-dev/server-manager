@@ -7,142 +7,230 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <div class="header-inner">
-    <div class="brand">
+<div class="erp-shell">
+  <!-- Top Dark Shell Header -->
+  <header class="erp-topbar">
+    <div class="topbar-left">
       <div class="logo">AS</div>
-      <div>
+      <div class="topbar-title">
+        <span class="app-name">Alpine Server Studio</span>
+        <span class="sep">/</span>
         <h1 id="host">codeos</h1>
-        <div class="subtitle"><span class="dot"></span><span>Live Console · v2.4.0 · Updated <span id="updated">--:--:--</span></span></div>
+      </div>
+      <div class="live-status">
+        <span class="dot"></span>
+        <span>v2.4.0 · Updated <span id="updated">--:--:--</span></span>
       </div>
     </div>
-    <div class="header-right">
-      <a class="btn" href="/api/backup" download="server-studio-backup.json">Backup</a>
+    <div class="topbar-right">
       <div class="chip">Uptime <strong id="uptime">-</strong></div>
-      <button class="btn" id="logout-btn" type="button">Logout</button>
-      <button class="btn-icon" id="theme-toggle" type="button" title="สลับโหมดสว่าง/มืด">◐</button>
+      <button class="btn-top" id="theme-toggle" type="button" title="สลับโหมดสว่าง/มืด" aria-label="สลับโหมดสว่าง/มืด">◐</button>
+      <button class="btn-top" id="logout-btn" type="button">Sign out</button>
+    </div>
+  </header>
+
+  <!-- Sticky Command Action Bar -->
+  <div class="erp-cmdbar" role="toolbar" aria-label="Primary actions">
+    <div class="cmd-group">
+      <a class="cmd-btn cmd-primary" href="/api/backup" download="server-studio-backup.json">Backup JSON</a>
+      <a class="cmd-btn" href="/api/export?type=metrics">Export Metrics CSV</a>
+      <a class="cmd-btn" href="/api/export?type=audit">Export Audit CSV</a>
+    </div>
+    <div class="cmd-meta">
+      <span>Keys: <kbd>1–4</kbd> views · <kbd>/</kbd> filter · <kbd>r</kbd> refresh · <kbd>d</kbd> theme</span>
     </div>
   </div>
-</header>
-<main>
-  <div id="alert-bar" role="alert" aria-live="assertive"></div>
-  <div class="kpi-grid">
-    <div class="card kpi-card">
-      <div><div class="card-head" style="margin-bottom:6px"><span class="label">Load Average</span><span class="hint">1m / 5m / 15m</span></div><div class="val med" id="load">-</div></div>
-      <svg class="spark" id="spark-load" viewBox="0 0 100 30" preserveAspectRatio="none"></svg>
-    </div>
-    <div class="card kpi-card">
-      <div><div class="card-head" style="margin-bottom:6px"><span class="label">Memory (RAM)</span><span class="hint" id="mem-sub">-</span></div><div class="val" id="mem-pct">-</div><div class="bar"><div class="fill" id="mem-bar" style="width:0%"></div></div></div>
-      <svg class="spark" id="spark-mem" viewBox="0 0 100 30" preserveAspectRatio="none"></svg>
-    </div>
-    <div class="card kpi-card">
-      <div><div class="card-head" style="margin-bottom:6px"><span class="label">Disk (/)</span><span class="hint" id="disk-sub">-</span></div><div class="val" id="disk-pct">-</div><div class="bar"><div class="fill" id="disk-bar" style="width:0%"></div></div></div>
-      <div class="sub">Root filesystem usage</div>
-    </div>
-    <div class="card kpi-card">
-      <div><div class="card-head" style="margin-bottom:6px"><span class="label">Services</span><span class="hint">OpenRC</span></div><div class="val" id="svc-kpi">-</div></div>
-      <div class="sub" id="svc-kpi-sub">Checking services...</div>
-    </div>
-  </div>
-  <div class="row-mid">
-    <div class="card">
-      <div class="card-head"><span class="label">Top Processes</span><span class="hint">Sorted by RAM · Auto 3s</span></div>
-      <div class="table-wrap"><table><thead><tr><th>PID</th><th>Process</th><th>User</th><th class="num">RAM</th><th class="num">%MEM</th><th class="num">%CPU</th><th class="num">Action</th></tr></thead><tbody id="processes"><tr><td colspan="7" style="color:var(--muted)">Loading...</td></tr></tbody></table></div>
-    </div>
-    <div class="card">
-      <div class="card-head"><span class="label">OpenRC Services</span><span class="hint" id="svc-summary">-</span></div>
-      <div class="svc-list" id="services"></div>
-    </div>
-  </div>
-  <div class="row-bot">
-    <div class="card">
-      <div class="card-head"><span class="label">Network &amp; Listening Ports</span><div class="log-controls"><span class="hint" id="port-count">Auto 15s</span><button class="btn" id="net-refresh" type="button">Refresh</button></div></div>
-      <div class="net-stack">
-        <div class="table-wrap"><table><thead><tr><th>Interface</th><th>IP Address</th><th>State</th></tr></thead><tbody id="net-ifaces"><tr><td colspan="3" style="color:var(--muted)">Loading...</td></tr></tbody></table></div>
-        <div class="table-wrap"><table><thead><tr><th>Proto</th><th>Local Address</th><th>State</th></tr></thead><tbody id="net-ports"><tr><td colspan="3" style="color:var(--muted)">Loading...</td></tr></tbody></table></div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-head">
-        <div class="tabs" role="tablist" aria-label="Console views">
-          <button class="tab-btn active" id="tab-logs" type="button" role="tab" aria-selected="true" aria-controls="log-content">Live Logs</button>
-          <button class="tab-btn" id="tab-audit" type="button" role="tab" aria-selected="false" aria-controls="audit-panel">Audit Trail</button>
-          <button class="tab-btn" id="tab-maint" type="button" role="tab" aria-selected="false" aria-controls="maint-panel">Maintenance</button>
-          <button class="tab-btn" id="tab-config" type="button" role="tab" aria-selected="false" aria-controls="cfg-content">Config</button>
+
+  <!-- Body: Persistent Left Nav + High-Density Main Workspace -->
+  <div class="erp-body">
+    <nav class="erp-nav" aria-label="Workspace navigation">
+      <div class="nav-group-label">Operations</div>
+      <a class="nav-item active" href="#overview" data-view="overview">Overview</a>
+      <a class="nav-item" href="#compute" data-view="compute">Processes &amp; Services</a>
+      <a class="nav-item" href="#network" data-view="network">Network &amp; Ports</a>
+      <div class="nav-group-label">Modules</div>
+      <a class="nav-item" href="#logs" data-view="logs">Live Logs</a>
+      <a class="nav-item" href="#audit" data-view="audit">Audit Trail</a>
+      <a class="nav-item" href="#maint" data-view="maint">Maintenance</a>
+      <a class="nav-item" href="#config" data-view="config">Config Viewer</a>
+    </nav>
+
+    <main class="erp-main">
+      <div id="alert-bar" role="alert" aria-live="assertive"></div>
+
+      <!-- KPI Tile Strip -->
+      <section id="sec-overview" class="kpi-grid" aria-label="System KPIs">
+        <div class="tile kpi-card">
+          <div class="tile-head"><span class="label">Load Average</span><span class="hint">1m / 5m / 15m</span></div>
+          <div class="val med" id="load">-</div>
+          <svg class="spark" id="spark-load" viewBox="0 0 100 30" preserveAspectRatio="none"></svg>
         </div>
-        <div class="log-controls" id="log-toolbar">
-          <input class="filter-input" id="log-filter" type="text" aria-label="Filter log lines" placeholder="Filter logs...">
-          <select id="log-select" aria-label="Select log file"><option value="server-studio.err">server-studio.err</option><option value="server-studio.log">server-studio.log</option><option value="messages">messages</option></select>
-          <button class="btn" id="log-refresh" type="button">Refresh</button>
+        <div class="tile kpi-card">
+          <div class="tile-head"><span class="label">Memory (RAM)</span><span class="hint" id="mem-sub">-</span></div>
+          <div class="val" id="mem-pct">-</div>
+          <div class="bar"><div class="fill" id="mem-bar" style="width:0%"></div></div>
+          <svg class="spark" id="spark-mem" viewBox="0 0 100 30" preserveAspectRatio="none"></svg>
         </div>
-        <div class="log-controls hidden" id="audit-toolbar">
-          <select id="audit-status" aria-label="Audit status filter">
-            <option value="">All status</option>
-            <option value="ok">ok</option>
-            <option value="blocked">blocked</option>
-            <option value="error">error</option>
-          </select>
-          <input class="filter-input" id="audit-action" type="text" placeholder="Action (e.g. webhook:alert)" aria-label="Audit action filter">
-          <button class="btn" id="audit-clear" type="button">Clear</button>
-          <button class="btn" id="audit-refresh" type="button">Refresh</button>
+        <div class="tile kpi-card">
+          <div class="tile-head"><span class="label">Disk (/)</span><span class="hint" id="disk-sub">-</span></div>
+          <div class="val" id="disk-pct">-</div>
+          <div class="bar"><div class="fill" id="disk-bar" style="width:0%"></div></div>
+          <div class="sub">Root filesystem usage</div>
         </div>
-        <div class="log-controls hidden" id="maint-toolbar"><button class="btn" id="maint-refresh" type="button">Refresh</button></div>
-        <div class="log-controls hidden" id="cfg-toolbar">
-          <select id="cfg-select" aria-label="Select config file">
-            <option value="hosts">/etc/hosts</option>
-            <option value="resolv.conf">/etc/resolv.conf</option>
-            <option value="interfaces">/etc/network/interfaces</option>
-            <option value="caddyfile">/etc/caddy/Caddyfile</option>
-          </select>
-          <button class="btn" id="cfg-refresh" type="button">Refresh</button>
+        <div class="tile kpi-card">
+          <div class="tile-head"><span class="label">Services</span><span class="hint">OpenRC</span></div>
+          <div class="val" id="svc-kpi">-</div>
+          <div class="sub" id="svc-kpi-sub">Checking services...</div>
         </div>
-      </div>
-      <pre class="log-box" id="log-content">Loading log...</pre>
-      <div class="audit-wrap hidden" id="audit-panel">
-        <table>
-          <colgroup>
-            <col style="width:19%">
-            <col style="width:15%">
-            <col style="width:24%">
-            <col style="width:22%">
-            <col style="width:20%">
-          </colgroup>
-          <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Status</th></tr></thead>
-          <tbody id="audit-rows"><tr><td colspan="5" style="color:var(--muted)">No actions yet</td></tr></tbody>
-        </table>
-      </div>
-      <div class="audit-wrap hidden" id="maint-panel">
-        <div class="maint-grid">
-          <div>
-            <div class="label" style="margin-bottom:6px">Disk Breakdown</div>
-            <table><thead><tr><th>Directory</th><th class="num">Size</th></tr></thead><tbody id="maint-disk"><tr><td colspan="2" style="color:var(--muted)">Loading...</td></tr></tbody></table>
-          </div>
-          <div>
-            <div class="label" style="margin-bottom:6px">APK Updates (<span id="maint-apk-count">0</span>)</div>
-            <pre class="log-box" id="maint-apk" style="min-height:110px;max-height:140px">Checking...</pre>
+      </section>
+
+      <!-- High-Density Compute Grid -->
+      <section id="sec-compute" class="row-mid">
+        <div class="panel">
+          <div class="panel-head"><span class="label">Top Processes</span><span class="hint">Sorted by RAM · Auto 3s</span></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>PID</th>
+                  <th>Process</th>
+                  <th>User</th>
+                  <th class="num">RAM (MB)</th>
+                  <th class="num">%MEM</th>
+                  <th class="num">%CPU</th>
+                  <th class="num">Action</th>
+                </tr>
+              </thead>
+              <tbody id="processes"><tr><td colspan="7" class="muted">Loading...</td></tr></tbody>
+            </table>
           </div>
         </div>
-        <div class="cfg-bar">
-          <form id="cfg-form" class="cfg-form" novalidate>
-            <span class="label">Alerts</span>
-            <label>RAM % <input id="cfg-mem" type="number" min="10" max="99" value="85" class="cfg-input cfg-pct"></label>
-            <label>Disk % <input id="cfg-disk" type="number" min="10" max="99" value="85" class="cfg-input cfg-pct"></label>
-            <input id="cfg-webhook" type="url" placeholder="https://alert.example.com/hook" aria-label="Webhook URL" class="cfg-input cfg-webhook">
-            <label>CD(s) <input id="cfg-cd" type="number" min="30" max="86400" value="300" class="cfg-input cfg-cd"></label>
-            <button class="btn" id="cfg-save" type="submit">Save</button>
-          </form>
-          <div class="cfg-exports">
-            <a class="btn" href="/api/export?type=metrics">Export Metrics CSV</a>
-            <a class="btn" href="/api/export?type=audit">Export Audit CSV</a>
+        <div class="panel">
+          <div class="panel-head"><span class="label">OpenRC Services</span><span class="hint" id="svc-summary">-</span></div>
+          <div class="svc-list" id="services"></div>
+        </div>
+      </section>
+
+      <!-- Network & Listening Ports -->
+      <section id="sec-network" class="panel">
+        <div class="panel-head">
+          <span class="label">Network &amp; Listening Ports</span>
+          <div class="log-controls">
+            <span class="hint" id="port-count">Auto 15s</span>
+            <button class="btn" id="net-refresh" type="button">Refresh</button>
           </div>
         </div>
-        <div class="label" style="margin-bottom:6px">Cron Jobs (/etc/crontabs/root)</div>
-        <pre class="log-box" id="maint-cron" style="min-height:80px;max-height:120px">Loading...</pre>
-      </div>
-      <pre class="log-box hidden" id="cfg-content">Select a config file...</pre>
-    </div>
+        <div class="net-grid">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Interface</th><th>IP Address</th><th>State</th></tr></thead>
+              <tbody id="net-ifaces"><tr><td colspan="3" class="muted">Loading...</td></tr></tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Proto</th><th>Local Address</th><th>State</th></tr></thead>
+              <tbody id="net-ports"><tr><td colspan="3" class="muted">Loading...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- FastTab Pivot Section -->
+      <section id="sec-fasttabs" class="panel fasttab-panel">
+        <div class="fasttab-head">
+          <div class="tabs" role="tablist" aria-label="Console views">
+            <button class="tab-btn active" id="tab-logs" type="button" role="tab" aria-selected="true" aria-controls="log-content">Live Logs</button>
+            <button class="tab-btn" id="tab-audit" type="button" role="tab" aria-selected="false" aria-controls="audit-panel">Audit Trail</button>
+            <button class="tab-btn" id="tab-maint" type="button" role="tab" aria-selected="false" aria-controls="maint-panel">Maintenance</button>
+            <button class="tab-btn" id="tab-config" type="button" role="tab" aria-selected="false" aria-controls="cfg-content">Config</button>
+          </div>
+          <div class="log-controls" id="log-toolbar">
+            <input class="filter-input" id="log-filter" type="text" placeholder="Filter logs..." aria-label="Filter log lines">
+            <select id="log-select" aria-label="Select log file">
+              <option value="server-studio.err">server-studio.err</option>
+              <option value="server-studio.log">server-studio.log</option>
+              <option value="messages">messages</option>
+            </select>
+            <button class="btn" id="log-refresh" type="button">Refresh</button>
+          </div>
+          <div class="log-controls hidden" id="audit-toolbar">
+            <select id="audit-status" aria-label="Audit status filter">
+              <option value="">All status</option>
+              <option value="ok">ok</option>
+              <option value="blocked">blocked</option>
+              <option value="error">error</option>
+            </select>
+            <input class="filter-input" id="audit-action" type="text" placeholder="Action (e.g. webhook:alert)" aria-label="Audit action filter">
+            <button class="btn" id="audit-clear" type="button">Clear</button>
+            <button class="btn" id="audit-refresh" type="button">Refresh</button>
+          </div>
+          <div class="log-controls hidden" id="maint-toolbar">
+            <button class="btn" id="maint-refresh" type="button">Refresh</button>
+          </div>
+          <div class="log-controls hidden" id="cfg-toolbar">
+            <select id="cfg-select" aria-label="Select config file">
+              <option value="hosts">/etc/hosts</option>
+              <option value="resolv.conf">/etc/resolv.conf</option>
+              <option value="interfaces">/etc/network/interfaces</option>
+              <option value="caddyfile">/etc/caddy/Caddyfile</option>
+            </select>
+            <button class="btn" id="cfg-refresh" type="button">Refresh</button>
+          </div>
+        </div>
+
+        <pre class="log-box" id="log-content">Loading log...</pre>
+
+        <div class="audit-wrap hidden" id="audit-panel">
+          <table>
+            <colgroup>
+              <col style="width:18%">
+              <col style="width:14%">
+              <col style="width:24%">
+              <col style="width:22%">
+              <col style="width:22%">
+            </colgroup>
+            <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Status</th></tr></thead>
+            <tbody id="audit-rows"><tr><td colspan="5" class="muted">No actions yet</td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="audit-wrap hidden" id="maint-panel">
+          <div class="maint-grid">
+            <div>
+              <div class="sub-label">Disk Breakdown</div>
+              <table>
+                <thead><tr><th>Directory</th><th class="num">Size</th></tr></thead>
+                <tbody id="maint-disk"><tr><td colspan="2" class="muted">Loading...</td></tr></tbody>
+              </table>
+            </div>
+            <div>
+              <div class="sub-label">APK Updates (<span id="maint-apk-count">0</span>)</div>
+              <pre class="log-box compact" id="maint-apk">Checking...</pre>
+            </div>
+          </div>
+
+          <div class="cfg-bar">
+            <form id="cfg-form" class="cfg-form" novalidate>
+              <span class="sub-label">Alert Rules &amp; Webhook</span>
+              <label>RAM % <input id="cfg-mem" type="number" min="10" max="99" value="85" class="cfg-input cfg-pct"></label>
+              <label>Disk % <input id="cfg-disk" type="number" min="10" max="99" value="85" class="cfg-input cfg-pct"></label>
+              <input id="cfg-webhook" type="url" placeholder="https://alert.example.com/hook" aria-label="Webhook URL" class="cfg-input cfg-webhook">
+              <label>CD(s) <input id="cfg-cd" type="number" min="30" max="86400" value="300" class="cfg-input cfg-cd"></label>
+              <button class="btn btn-primary" id="cfg-save" type="submit">Save</button>
+            </form>
+          </div>
+
+          <div class="sub-label">Cron Jobs (/etc/crontabs/root)</div>
+          <pre class="log-box compact" id="maint-cron">Loading...</pre>
+        </div>
+
+        <pre class="log-box hidden" id="cfg-content">Select a config file...</pre>
+      </section>
+    </main>
   </div>
-</main>
+</div>
+
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/static/app.js"></script>
 </body>
