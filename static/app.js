@@ -25,12 +25,13 @@ async function readJsonSafe(res) {
 }
 
 const root = document.documentElement;
-const savedTheme = localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+let savedTheme = 'light';
+try { savedTheme = localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch {}
 root.setAttribute('data-theme', savedTheme);
 on('theme-toggle', 'click', () => {
   const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
   root.setAttribute('data-theme', next);
-  localStorage.setItem('theme', next);
+  try { localStorage.setItem('theme', next); } catch {}
 });
 
 let toastTimer;
@@ -63,7 +64,8 @@ function setBar(id, pct, threshold) {
   const el = $(id);
   if (!el) return;
   const v = Math.min(Math.max(Number(pct) || 0, 0), 100);
-  const dangerAt = Number.isFinite(Number(threshold)) ? Number(threshold) : 85;
+  const parsedThr = (threshold === null || threshold === undefined || threshold === '') ? NaN : Number(threshold);
+  const dangerAt = Number.isFinite(parsedThr) && parsedThr > 0 ? parsedThr : 85;
   const warnAt = Math.max(10, dangerAt - 15);
   el.style.width = v + '%';
   el.style.background = v >= dangerAt ? 'var(--color-danger, var(--danger, #c7162b))'
@@ -457,10 +459,6 @@ function switchTab(tab) {
   if (isCfg) loadConfig();
 }
 
-on('tab-logs', 'click', () => switchTab('logs'));
-on('tab-audit', 'click', () => switchTab('audit'));
-on('tab-maint', 'click', () => switchTab('maint'));
-on('tab-config', 'click', () => switchTab('config'));
 on('log-filter', 'input', renderLog);
 on('net-refresh', 'click', loadNetwork);
 on('log-select', 'change', loadLog);
@@ -513,10 +511,6 @@ document.addEventListener('keydown', (e) => {
   }
   if (isTyping) return;
 
-  if (e.key === '1') switchTab('logs');
-  else if (e.key === '2') switchTab('audit');
-  else if (e.key === '3') switchTab('maint');
-  else if (e.key === '4') switchTab('config');
   else if (e.key === 'r' || e.key === 'R') {
     refresh();
     loadNetwork();
