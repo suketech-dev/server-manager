@@ -36,6 +36,13 @@ def init_db():
         conn = _connect()
         try:
             conn.execute("PRAGMA journal_mode=WAL;")
+            for _suffix in ("", "-wal", "-shm"):
+                _p = DB_PATH + _suffix
+                if os.path.exists(_p):
+                    try:
+                        os.chmod(_p, 0o600)
+                    except OSError:
+                        pass
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS metrics (
                     ts INTEGER NOT NULL,
@@ -186,6 +193,9 @@ def get_metrics_raw(limit=500):
         }
         for r in rows
     ]
+
+def _clean_audit_field(val, max_len):
+    return str(val or "").replace("\r", " ").replace("\n", " ")[:max_len]
 
 def record_audit(actor, action, target, status, detail=""):
     with DB_LOCK:

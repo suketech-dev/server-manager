@@ -21,7 +21,7 @@ import system_metrics as metrics
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
-HOST = os.environ.get("HOST", "0.0.0.0")
+HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
 AUTH_USER = os.environ.get("AUTH_USER", "admin")
 AUTH_PASS = os.environ.get("AUTH_PASS", "change-me-now")
@@ -129,10 +129,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception:
             return None
 
+    def _is_https(self):
+        peer = self.client_address[0] if self.client_address else ""
+        return peer in TRUSTED_PROXIES and self.headers.get("X-Forwarded-Proto", "").strip().lower() == "https"
+
     def _send_security_headers(self, is_api=False):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'")
+        if self._is_https():
+            self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         if is_api:
             self.send_header("Cache-Control", "no-store")
 
@@ -195,7 +202,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 decoded = base64.b64decode(header[6:].strip()).decode("utf-8")
                 u, p = decoded.split(":", 1)
-                if hmac.compare_digest(u, AUTH_USER) and hmac.compare_digest(p, AUTH_PASS):
+                if hmac.compare_digest(str(u).encode("utf-8"), AUTH_USER.encode("utf-8")) and hmac.compare_digest(str(p).encode("utf-8"), AUTH_PASS.encode("utf-8")):
                     _clear_auth_fail(ip)
                     return u
             except Exception:
@@ -327,11 +334,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if body is None:
                 return
             u, p = str(body.get("username", "")), str(body.get("password", ""))
-            if hmac.compare_digest(u, AUTH_USER) and hmac.compare_digest(p, AUTH_PASS):
+            if hmac.compare_digest(str(u).encode("utf-8"), AUTH_USER.encode("utf-8")) and hmac.compare_digest(str(p).encode("utf-8"), AUTH_PASS.encode("utf-8")):
                 _clear_auth_fail(ip)
                 token = _create_session(u)
                 storage.record_audit(u, "auth:login", ip, "ok")
-                secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+                secure = "; Secure" if self._is_https() else ""
                 cookie = f"{SESSION_COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION_TTL_SEC}{secure}"
                 self._send_json(200, {"ok": True, "user": u}, {"Set-Cookie": cookie})
             else:
@@ -379,7 +386,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload = {
                 "event": "test",
                 "hostname": os.uname().nodename,
-                "message": "Alpine Server Studio v2.5.0 test webhook",
+                "message": "Alpine Server Studio v2.5.1 test webhook",
             }
             ok, detail = metrics.send_webhook_payload(url, payload, timeout=5)
             status_lbl = "ok" if ok else ("blocked" if str(detail).startswith("blocked:") else "error")
@@ -443,4 +450,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
 if __name__ == "__main__":
     storage.init_db()
     print(f"Server Studio (v2.2.0 Alerts + CSV) running on http://{HOST}:{PORT}", flush=True)
+    if AUTH_PASS == "change-me-now":
+        print("[SECURITY] WARNING: AUTH_PASS is still set to default! Change it immediately.", flush=True)
     http.server.ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

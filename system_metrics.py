@@ -312,7 +312,11 @@ def send_webhook_payload(url, payload, timeout=5):
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+        opener = urllib.request.build_opener(_NoRedirectHandler())
+        with opener.open(req, timeout=timeout) as resp:
             code = getattr(resp, "status", 200)
             return 200 <= code < 300, f"HTTP {code}"
     except urllib.error.HTTPError as e:
