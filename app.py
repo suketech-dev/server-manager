@@ -14,6 +14,7 @@ import system_metrics as metrics
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
+HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8000"))
 AUTH_USER = os.environ.get("AUTH_USER", "admin")
 AUTH_PASS = os.environ.get("AUTH_PASS", "change-me-now")
@@ -157,4 +158,4 @@ class Handler(http.server.BaseHTTPRequestHandler):
 if __name__ == "__main__":
     storage.init_db()
     print(f"Server Studio (v1.6 SQLite + Audit) running on http://0.0.0.0:{PORT}", flush=True)
-    http.server.ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    http.server.ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
