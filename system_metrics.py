@@ -1,0 +1,183 @@
+import os
+import shutil
+import subprocess
+import storage
+
+ALLOWED_SERVICES = ["sshd", "networking", "crond", "syslog", "server-studio"]
+PROTECTED_SERVICES = {"sshd", "server-studio"}
+PROTECTED_CMDS = {"init", "sshd", "systemd", "openrc-init", "supervise-daemon", "crond", "syslogd", "chronyd"}
+ALLOWED_LOGS = {
+    "server-studio.err": "/var/log/server-studio.err",
+    "server-studio.log": "/var/log/server-studio.log",
+    "messages": "/var/log/messages",
+}
+SELF_PID = os.getpid()
+
+def get_top_processes(limit=8):
+    try:
+        res = subprocess.run(["ps", "-eo", "pid,user,comm,rss,%mem,%cpu", "--sort=-rss"], capture_output=True, text=True, timeout=2)
+        lines = res.stdout.strip().splitlines()
+        if len(lines) > 1:
+            procs = []
+            for line in lines[1:limit + 1]:
+                parts = line.split(None, 5)
+                if len(parts) == 6:
+                    pid, user, cmd, rss_kb, mem_pct, cpu_pct = parts
+                    rss_mb = round(int(rss_kb) / 1024, 1) if rss_kb.isdigit() else 0.0
+                    pid_int = int(pid) if pid.isdigit() else 0
+                    protected = pid_int <= 1 or pid_int == SELF_PID or cmd in PROTECTED_CMDS
+                    procs.append({"pid": pid, "user": user, "cmd": cmd, "mem_mb": f"{rss_mb} MB", "mem_pct": f"{mem_pct}%", "cpu_pct": f"{cpu_pct}%", "protected": protected})
+            return procs
+    except Exception:
+        pass
+    try:
+        res = subprocess.run(["ps", "-o", "pid,user,comm,rss"], capture_output=True, text=True, timeout=2)
+        items = []
+        for line in res.stdout.strip().splitlines()[1:]:
+            parts = line.split(None, 3)
+            if len(parts) == 4:
+                pid, user, cmd, rss = parts
+                items.append((int(rss) if rss.isdigit() else 0, pid, user, cmd))
+        items.sort(reverse=True)
+        return [
+            {"pid": pid, "user": user, "cmd": cmd, "mem_mb": f"{round(rss_val / 1024, 1)} MB", "mem_pct": "-", "cpu_pct": "-", "protected": (int(pid) <= 1 if pid.isdigit() else True) or (int(pid) == SELF_PID if pid.isdigit() else False) or cmd in PROTECTED_CMDS}
+            for rss_val, pid, user, cmd in items[:limit]
+        ]
+    except Exception:
+        return []
+
+def get_network_info():
+    interfaces = []
+    try:
+        res = subprocess.run(["ip", "-brief", "addr"], capture_output=True, text=True, timeout=2)
+        if res.returncode == 0 and res.stdout.strip():
+            for line in res.stdout.strip().splitlines():
+                parts = line.split()
+                if len(parts) >= 2:
+                    addrs = [p for p in parts[2:] if "." in p or ":" in p]
+                    interfaces.append({"name": parts[0], "state": parts[1], "addrs": ", ".join(addrs) or "-"})
+    except Exception:
+        pass
+    if not interfaces:
+        try:
+            res = subprocess.run(["ip", "addr"], capture_output=True, text=True, timeout=2)
+            cur = None
+            for line in res.stdout.splitlines():
+                if line and not line.startswith(" "):
+                    parts = line.split(":")
+                    if len(parts) >= 2:
+                        cur = {"name": parts[1].strip().split("@")[0], "state": "UP" if "UP" in line else "DOWN", "addrs": []}
+                        interfaces.append(cur)
+                elif cur and "inet " in line:
+                    cur["addrs"].append(line.strip().split()[1])
+            for item in interfaces:
+                item["addrs"] = ", ".join(item["addrs"]) or "-"
+        except Exception:
+            pass
+    ports = []
+    for cmd in (["netstat", "-tuln"], ["ss", "-tuln"]):
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
+            if res.returncode == 0 and res.stdout.strip():
+                for line in res.stdout.splitlines():
+                    line = line.strip()
+                    if not line or line.startswith(("Active", "Proto", "Netid")):
+                        continue
+                    parts = line.split()
+                    if len(parts) >= 4 and parts[0].startswith(("tcp", "udp")):
+                        local = parts[3] if cmd[0] == "netstat" else (parts[4] if len(parts) >= 5 else parts[3])
+                        state = parts[5] if cmd[0] == "netstat" and len(parts) >= 6 else (parts[1] if cmd[0] == "ss" else "LISTEN")
+                        ports.append({"proto": parts[0], "local": local, "state": state})
+                if ports:
+                    break
+        except Exception:
+            continue
+    return {"interfaces": interfaces, "ports": ports[:15]}
+
+def get_system_stats():
+    uptime = "-"
+    try:
+        with open("/proc/uptime") as f:
+            up_sec = int(float(f.readline().split()[0]))
+        d, rem = divmod(up_sec, 86400)
+        h, rem = divmod(rem, 3600)
+        m = rem // 60
+        uptime = f"{d}d {h}h {m}m" if d > 0 else f"{h}h {m}m"
+    except Exception:
+        pass
+    try:
+        load1, load5, load15 = os.getloadavg()
+        load_str = f"{load1:.2f} / {load5:.2f} / {load15:.2f}"
+    except Exception:
+        load1, load_str = 0.0, "-"
+    mem_total, mem_used, mem_pct = 0, 0, 0.0
+    try:
+        mem = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                parts = line.split(":")
+                if len(parts) == 2:
+                    mem[parts[0].strip()] = int(parts[1].strip().split()[0])
+        mem_total = max(mem.get("MemTotal", 1) // 1024, 1)
+        mem_avail = mem.get("MemAvailable", 0) // 1024
+        mem_used = max(mem_total - mem_avail, 0)
+        mem_pct = round((mem_used / mem_total) * 100, 1)
+    except Exception:
+        pass
+    disk_total, disk_used, disk_pct = 0.0, 0.0, 0.0
+    try:
+        du = shutil.disk_usage("/")
+        disk_total = round(du.total / (1024 ** 3), 2)
+        disk_used = round(du.used / (1024 ** 3), 2)
+        disk_pct = round((du.used / max(du.total, 1)) * 100, 1)
+    except Exception:
+        pass
+    services = []
+    for svc in ALLOWED_SERVICES:
+        try:
+            res = subprocess.run(["rc-service", svc, "status"], capture_output=True, text=True, timeout=2)
+            status = "started" if res.returncode == 0 else "stopped"
+        except Exception:
+            status = "unknown"
+        services.append({"name": svc, "status": status, "protected": svc in PROTECTED_SERVICES})
+    storage.record_metric(load1, mem_pct)
+    history = storage.get_metric_history(40)
+    alerts = []
+    if mem_pct >= 85:
+        alerts.append(f"High RAM usage: {mem_pct}% ({mem_used} / {mem_total} MB)")
+    if disk_pct >= 85:
+        alerts.append(f"High Disk usage: {disk_pct}% ({disk_used} / {disk_total} GB)")
+    return {
+        "hostname": os.uname().nodename, "uptime": uptime, "load": load_str, "load1": round(load1, 2),
+        "mem": {"used": mem_used, "total": mem_total, "pct": mem_pct},
+        "disk": {"used": disk_used, "total": disk_total, "pct": disk_pct},
+        "history": history, "alerts": alerts, "services": services, "processes": get_top_processes(8),
+    }
+
+def tail_log(log_key, lines=150):
+    path = ALLOWED_LOGS.get(log_key)
+    if not path:
+        return None, "Invalid log file"
+    if not os.path.exists(path):
+        return f"(File not found or empty: {path})", None
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            content = f.readlines()[-lines:]
+        return "".join(content) if content else "(Log file is empty)", None
+    except Exception as e:
+        return None, str(e)
+
+def build_backup_payload(base_dir):
+    files = {}
+    for label, path in [
+        ("app.py", os.path.join(base_dir, "app.py")),
+        ("system_metrics.py", os.path.join(base_dir, "system_metrics.py")),
+        ("storage.py", os.path.join(base_dir, "storage.py")),
+        ("server-studio.initd", "/etc/init.d/server-studio"),
+    ]:
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                files[label] = f.read()
+        except Exception as e:
+            files[label] = f"(error reading {path}: {e})"
+    return {"hostname": os.uname().nodename, "files": files}

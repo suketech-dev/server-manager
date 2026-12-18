@@ -8,6 +8,7 @@ import subprocess
 import sys
 from urllib.parse import parse_qs, urlparse
 
+import storage
 import system_metrics as metrics
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -46,16 +47,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except FileNotFoundError:
             self._send_json(404, {"error": "Static file not found"})
 
-    def _check_auth(self):
+    def _auth_user(self):
         header = self.headers.get("Authorization", "")
         if not header.startswith("Basic "):
-            return False
+            return None
         try:
             decoded = base64.b64decode(header[6:].strip()).decode("utf-8")
             user, passwd = decoded.split(":", 1)
-            return hmac.compare_digest(user, AUTH_USER) and hmac.compare_digest(passwd, AUTH_PASS)
+            if hmac.compare_digest(user, AUTH_USER) and hmac.compare_digest(passwd, AUTH_PASS):
+                return user
         except Exception:
-            return False
+            pass
+        return None
 
     def _require_auth(self):
         self.send_response(401)
@@ -69,11 +72,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if parsed.path == "/healthz":
             self._send_json(200, {"status": "ok"})
             return
-
-        if not self._check_auth():
+        actor = self._auth_user()
+        if not actor:
             self._require_auth()
             return
-
         if parsed.path in STATIC_FILES:
             fname, ctype = STATIC_FILES[parsed.path]
             self._serve_static(fname, ctype)
@@ -81,68 +83,69 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, metrics.get_system_stats())
         elif parsed.path == "/api/network":
             self._send_json(200, metrics.get_network_info())
+        elif parsed.path == "/api/audit":
+            self._send_json(200, {"items": storage.get_audit_logs(30)})
         elif parsed.path == "/api/backup":
-            self._send_json(
-                200,
-                metrics.build_backup_payload(BASE_DIR),
-                {"Content-Disposition": 'attachment; filename="server-studio-backup.json"'}
-            )
+            storage.record_audit(actor, "backup", "config", "ok")
+            self._send_json(200, metrics.build_backup_payload(BASE_DIR), {"Content-Disposition": 'attachment; filename="server-studio-backup.json"'})
         elif parsed.path == "/api/logs":
             qs = parse_qs(parsed.query)
             key = qs.get("file", ["server-studio.err"])[0]
-            content, err = metrics.tail_log(key, 100)
-            if err:
-                self._send_json(400, {"error": err})
-            else:
-                self._send_json(200, {"file": key, "content": content})
+            content, err = metrics.tail_log(key, 150)
+            self._send_json(400, {"error": err}) if err else self._send_json(200, {"file": key, "content": content})
         else:
             self._send_json(404, {"error": "Not found"})
 
     def do_POST(self):
         parsed = urlparse(self.path)
-        if not self._check_auth():
+        actor = self._auth_user()
+        if not actor:
             self._require_auth()
             return
-
         try:
             length = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(length).decode("utf-8"))
         except Exception:
             self._send_json(400, {"error": "Invalid JSON"})
             return
-
         if parsed.path == "/api/service":
-            name = body.get("name")
-            action = body.get("action")
+            name, action = body.get("name"), body.get("action")
             if name not in metrics.ALLOWED_SERVICES or action not in ("start", "stop", "restart"):
                 self._send_json(400, {"error": "Invalid service or action"})
                 return
             if action == "stop" and name in metrics.PROTECTED_SERVICES:
+                storage.record_audit(actor, f"service:{action}", name, "blocked", "protected service")
                 self._send_json(403, {"error": f"Cannot stop protected service: {name}"})
                 return
             try:
                 res = subprocess.run(["rc-service", name, action], capture_output=True, text=True, timeout=5)
                 if res.returncode != 0:
-                    self._send_json(500, {"error": res.stderr.strip() or res.stdout.strip() or "Command failed"})
+                    err = res.stderr.strip() or res.stdout.strip() or "Command failed"
+                    storage.record_audit(actor, f"service:{action}", name, "error", err)
+                    self._send_json(500, {"error": err})
                 else:
+                    storage.record_audit(actor, f"service:{action}", name, "ok")
                     self._send_json(200, {"ok": True, "service": name, "action": action})
             except Exception as e:
+                storage.record_audit(actor, f"service:{action}", name, "error", str(e))
                 self._send_json(500, {"error": str(e)})
         elif parsed.path == "/api/process/kill":
-            pid = body.get("pid")
-            cmd = str(body.get("cmd", ""))
+            pid, cmd = body.get("pid"), str(body.get("cmd", ""))
             if not isinstance(pid, int) or pid <= 1 or pid == metrics.SELF_PID:
                 self._send_json(400, {"error": "Cannot terminate protected PID"})
                 return
             if cmd in metrics.PROTECTED_CMDS:
+                storage.record_audit(actor, "process:kill", f"{cmd}({pid})", "blocked", "protected process")
                 self._send_json(403, {"error": f"Protected process: {cmd}"})
                 return
             try:
                 os.kill(pid, signal.SIGTERM)
+                storage.record_audit(actor, "process:kill", f"{cmd}({pid})", "ok")
                 self._send_json(200, {"ok": True, "pid": pid})
             except ProcessLookupError:
                 self._send_json(404, {"error": "Process not found"})
             except Exception as e:
+                storage.record_audit(actor, "process:kill", f"{cmd}({pid})", "error", str(e))
                 self._send_json(500, {"error": str(e)})
         else:
             self._send_json(404, {"error": "Not found"})
@@ -152,5 +155,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             sys.stderr.write("%s - %s\n" % (self.log_date_time_string(), fmt % args))
 
 if __name__ == "__main__":
-    print(f"Server Studio (v1.5 Modular) running on http://0.0.0.0:{PORT}", flush=True)
+    storage.init_db()
+    print(f"Server Studio (v1.6 SQLite + Audit) running on http://0.0.0.0:{PORT}", flush=True)
     http.server.ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

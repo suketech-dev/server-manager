@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alpine Server Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="header-inner">
+    <div class="brand">
+      <div class="logo">AS</div>
+      <div>
+        <h1 id="host">codeos</h1>
+        <div class="subtitle"><span class="dot"></span><span>Live Console · v1.6 · Updated <span id="updated">--:--:--</span></span></div>
+      </div>
+    </div>
+    <div class="header-right">
+      <a class="btn" href="/api/backup" download="server-studio-backup.json">Backup</a>
+      <div class="chip">Uptime <strong id="uptime">-</strong></div>
+      <button class="btn-icon" id="theme-toggle" title="สลับโหมดสว่าง/มืด">◐</button>
+    </div>
+  </div>
+</header>
+<main>
+  <div id="alert-bar"></div>
+  <div class="kpi-grid">
+    <div class="card kpi-card">
+      <div><div class="card-head" style="margin-bottom:6px"><span class="label">Load Average</span><span class="hint">1m / 5m / 15m</span></div><div class="val med" id="load">-</div></div>
+      <svg class="spark" id="spark-load" viewBox="0 0 100 30" preserveAspectRatio="none"></svg>
+    </div>
+    <div class="card kpi-card">
+      <div><div class="card-head" style="margin-bottom:6px"><span class="label">Memory (RAM)</span><span class="hint" id="mem-sub">-</span></div><div class="val" id="mem-pct">-</div><div class="bar"><div class="fill" id="mem-bar" style="width:0%"></div></div></div>
+      <svg class="spark" id="spark-mem" viewBox="0 0 100 30" preserveAspectRatio="none"></svg>
+    </div>
+    <div class="card kpi-card">
+      <div><div class="card-head" style="margin-bottom:6px"><span class="label">Disk (/)</span><span class="hint" id="disk-sub">-</span></div><div class="val" id="disk-pct">-</div><div class="bar"><div class="fill" id="disk-bar" style="width:0%"></div></div></div>
+      <div class="sub">Root filesystem usage</div>
+    </div>
+    <div class="card kpi-card">
+      <div><div class="card-head" style="margin-bottom:6px"><span class="label">Services</span><span class="hint">OpenRC</span></div><div class="val" id="svc-kpi">-</div></div>
+      <div class="sub" id="svc-kpi-sub">Checking services...</div>
+    </div>
+  </div>
+  <div class="row-mid">
+    <div class="card">
+      <div class="card-head"><span class="label">Top Processes</span><span class="hint">Sorted by RAM · Auto 3s</span></div>
+      <div class="table-wrap"><table><thead><tr><th>PID</th><th>Process</th><th>User</th><th class="num">RAM</th><th class="num">%MEM</th><th class="num">%CPU</th><th class="num">Action</th></tr></thead><tbody id="processes"><tr><td colspan="7" style="color:var(--muted)">Loading...</td></tr></tbody></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><span class="label">OpenRC Services</span><span class="hint" id="svc-summary">-</span></div>
+      <div class="svc-list" id="services"></div>
+    </div>
+  </div>
+  <div class="row-bot">
+    <div class="card">
+      <div class="card-head"><span class="label">Network &amp; Listening Ports</span><div class="log-controls"><span class="hint" id="port-count">Auto 15s</span><button class="btn" id="net-refresh">Refresh</button></div></div>
+      <div class="net-stack">
+        <div class="table-wrap"><table><thead><tr><th>Interface</th><th>IP Address</th><th>State</th></tr></thead><tbody id="net-ifaces"><tr><td colspan="3" style="color:var(--muted)">Loading...</td></tr></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Proto</th><th>Local Address</th><th>State</th></tr></thead><tbody id="net-ports"><tr><td colspan="3" style="color:var(--muted)">Loading...</td></tr></tbody></table></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div class="tabs"><button class="tab-btn active" id="tab-logs">Live Logs</button><button class="tab-btn" id="tab-audit">Audit Trail</button></div>
+        <div class="log-controls" id="log-toolbar">
+          <input class="filter-input" id="log-filter" type="text" placeholder="Filter logs...">
+          <select id="log-select"><option value="server-studio.err">server-studio.err</option><option value="server-studio.log">server-studio.log</option><option value="messages">messages</option></select>
+          <button class="btn" id="log-refresh">Refresh</button>
+        </div>
+        <div class="log-controls hidden" id="audit-toolbar"><button class="btn" id="audit-refresh">Refresh</button></div>
+      </div>
+      <pre class="log-box" id="log-content">Loading log...</pre>
+      <div class="audit-wrap hidden" id="audit-panel"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Status</th></tr></thead><tbody id="audit-rows"><tr><td colspan="5" style="color:var(--muted)">No actions yet</td></tr></tbody></table></div>
+    </div>
+  </div>
+</main>
+<div id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
