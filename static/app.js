@@ -499,30 +499,52 @@ on('logout-btn', 'click', async () => {
 
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const tag = (e.target && e.target.tagName) || '';
-  const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) return;
 
-  if (e.key === '/' && !isTyping) {
+  if (e.key === '0' || e.key === 'o' || e.key === 'O') {
+    setView('overview', true);
+  } else if (e.key === '1') {
+    setView('logs', true);
+  } else if (e.key === '2') {
+    setView('audit', true);
+  } else if (e.key === '3') {
+    setView('maint', true);
+  } else if (e.key === '4') {
+    setView('config', true);
+  } else if (e.key === 'h' || e.key === 'H') {
+    setView('history', true);
+  } else if (e.key === 's' || e.key === 'S') {
+    setView('storage', true);
+  } else if (e.key === 'c' || e.key === 'C') {
+    setView('cron', true);
+  } else if (e.key === 'x' || e.key === 'X') {
+    setView('security', true);
+  } else if (e.key === '/') {
     e.preventDefault();
-    switchTab('logs');
-    const inp = $('log-filter');
-    if (inp) inp.focus();
-    return;
-  }
-  if (isTyping) return;
-
-  else if (e.key === 'r' || e.key === 'R') {
-    refresh();
-    loadNetwork();
-    if (!$('log-content')?.classList.contains('hidden')) loadLog();
-    if (!$('audit-panel')?.classList.contains('hidden')) loadAudit();
-    if (!$('maint-panel')?.classList.contains('hidden')) loadMaintenance();
-    if (!$('cfg-content')?.classList.contains('hidden')) loadConfig();
+    setView('logs', true);
+    setTimeout(() => { const lf = $('log-filter'); if (lf) lf.focus(); }, 50);
+  } else if (e.key === 'r' || e.key === 'R') {
+    const isVis = (id) => { const el = $(id); return el && !el.classList.contains('hidden'); };
+    if (isVis('sec-history')) loadHistory();
+    else if (isVis('sec-storage')) loadStorage();
+    else if (isVis('sec-cron')) loadCron();
+    else if (isVis('sec-security')) loadSecurity();
+    else if (isVis('sec-fasttabs')) {
+      if (isVis('log-content')) loadLog();
+      if (isVis('audit-panel')) loadAudit();
+      if (isVis('maint-panel')) loadMaintenance();
+      if (isVis('cfg-content')) loadConfig();
+    } else {
+      refresh();
+      loadNetwork();
+    }
     showToast('Refreshed');
   } else if (e.key === 'd' || e.key === 'D') {
-    $('theme-toggle')?.click();
+    const tb = $('theme-toggle');
+    if (tb) tb.click();
   } else if (e.key === '?') {
-    showToast('Keys: 1-4 tabs · / filter · r refresh · d theme');
+    showToast('Keys: 0 home · 1-4 tabs · h/s/c/x views · / logs · r refresh · d theme');
   }
 });
 
@@ -617,17 +639,7 @@ document.querySelectorAll('.erp-nav .nav-item[data-view]').forEach((el) => {
 });
 
 // Keyboard shortcuts: 0/o -> overview, 1-4 -> modules
-document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const tag = (e.target && e.target.tagName) || '';
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-  if (e.key === '0' || e.key === 'o' || e.key === 'O') setView('overview', true);
-  else if (e.key === '1') setView('logs', true);
-  else if (e.key === '2') setView('audit', true);
-  else if (e.key === '3') setView('maint', true);
-  else if (e.key === '4') setView('config', true);
-  else if (e.key === '/') { setView('logs', true); const inp = $('log-filter'); if (inp) inp.focus(); }
-});
+
 
 window.addEventListener('hashchange', () => {
   const h = (window.location.hash || '#overview').replace(/^#/, '');

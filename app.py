@@ -399,7 +399,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload = {
                 "event": "test",
                 "hostname": os.uname().nodename,
-                "message": "Alpine Server Studio v2.9.0 test webhook",
+                "message": "Alpine Server Studio v2.9.1 test webhook",
             }
             ok, detail = metrics.send_webhook_payload(url, payload, timeout=5)
             status_lbl = "ok" if ok else ("blocked" if str(detail).startswith("blocked:") else "error")

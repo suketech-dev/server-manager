@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -18,11 +18,11 @@
     </div>
     <div class="sys-center" aria-live="polite">
       <span class="live-dot" aria-hidden="true"></span>
-      <span>v2.9.0 · Updated <span id="updated">--:--:--</span></span>
+      <span>v2.9.1 · Updated <span id="updated">--:--:--</span></span>
     </div>
     <div class="sys-right">
       <span class="sys-pill">Uptime <strong id="uptime">-</strong></span>
-      <button class="sys-btn" id="theme-toggle" type="button" title="สลับโหมดสว่าง/มืด" aria-label="สลับโหมดสว่าง/มืด">◐</button>
+      <button class="sys-btn" id="theme-toggle" type="button" title="Toggle light/dark theme" aria-label="Toggle light/dark theme">◐</button>
       <button class="sys-btn" id="logout-btn" type="button">Sign out</button>
     </div>
   </header>
@@ -85,9 +85,7 @@
           <a class="btn" href="/api/export?type=metrics">Export Metrics CSV</a>
           <a class="btn" href="/api/export?type=audit">Export Audit CSV</a>
         </div>
-        <div class="key-hints">
-          <kbd>0</kbd> Home · <kbd>1–4</kbd> Modules · <kbd>/</kbd> Filter · <kbd>r</kbd> Refresh · <kbd>d</kbd> Theme
-        </div>
+        <div class="key-hints"><kbd>0</kbd> Home · <kbd>1–4</kbd> Console · <kbd>h/s/c/x</kbd> Views · <kbd>/</kbd> Logs · <kbd>r</kbd> Refresh · <kbd>d</kbd> Theme</div>
       </div>
 
       <div id="alert-bar" role="alert" aria-live="assertive"></div>
@@ -119,10 +117,10 @@
       </section>
 
       <!-- Compute Section -->
-      <section id="sec-compute" class="split-grid">
+      <section id="sec-compute" class="split-grid" aria-label="Processes and Services">
         <article class="win-card">
           <div class="win-head">
-            <span class="win-title">Top Processes</span>
+            <h2 class="win-title">Top Processes</h2>
             <span class="hint">Sorted by RAM · Auto 3s</span>
           </div>
           <div class="table-wrap">
@@ -145,7 +143,7 @@
 
         <article class="win-card">
           <div class="win-head">
-            <span class="win-title">OpenRC Services</span>
+            <h2 class="win-title">OpenRC Services</h2>
             <span class="hint" id="svc-summary">-</span>
           </div>
           <div class="svc-list" id="services"></div>
@@ -153,9 +151,9 @@
       </section>
 
       <!-- Network Section -->
-      <section id="sec-network" class="win-card">
+      <section id="sec-network" class="win-card" aria-label="Network and Listening Ports">
         <div class="win-head">
-          <span class="win-title">Network &amp; Listening Ports</span>
+          <h2 class="win-title">Network &amp; Listening Ports</h2>
           <div class="log-controls">
             <span class="hint" id="port-count">Auto 15s</span>
             <button class="btn" id="net-refresh" type="button">Refresh</button>
@@ -180,7 +178,7 @@
       <!-- Metrics History & Trends -->
       <section id="sec-history" class="win-card hidden" aria-label="Metrics History and Trends">
         <div class="win-head">
-          <div class="win-title">Metrics History &amp; Trends</div>
+          <h2 class="win-title">Metrics History &amp; Trends</h2>
           <div class="hist-controls">
             <span id="hist-meta" class="muted hist-meta">-</span>
             <div class="hist-range-group" role="group" aria-label="Time range">
@@ -219,7 +217,7 @@
       <!-- Storage & Mounts -->
       <section id="sec-storage" class="win-card hidden" aria-label="Storage and Mounts">
         <div class="win-head">
-          <div class="win-title">Storage &amp; Mounts</div>
+          <h2 class="win-title">Storage &amp; Mounts</h2>
           <div class="hist-controls">
             <span id="stor-meta" class="muted hist-meta">-</span>
             <button class="btn" id="stor-refresh" type="button">Refresh</button>
@@ -252,7 +250,7 @@
       <!-- Cron & Scheduled Tasks -->
       <section id="sec-cron" class="win-card hidden" aria-label="Cron and Scheduled Tasks">
         <div class="win-head">
-          <div class="win-title">Cron &amp; Scheduled Tasks <span class="muted" style="font-weight:400;font-size:12px;">(read-only)</span></div>
+          <h2 class="win-title">Cron &amp; Scheduled Tasks <span class="muted cron-readonly-note">(read-only)</h2></div>
           <div class="hist-controls">
             <span id="cron-meta" class="muted hist-meta">-</span>
             <button class="btn" id="cron-refresh" type="button">Refresh</button>
@@ -282,7 +280,7 @@
       <!-- Security & Sessions -->
       <section id="sec-security" class="win-card hidden" aria-label="Security and Sessions">
         <div class="win-head">
-          <div class="win-title">Security &amp; Sessions</div>
+          <h2 class="win-title">Security &amp; Sessions</h2>
           <div class="hist-controls">
             <span id="sec-meta" class="muted hist-meta">-</span>
             <button class="btn" id="sec-refresh" type="button">Refresh</button>
@@ -312,7 +310,7 @@
       </section>
 
       <!-- Module Workspace (Terminal / Audit / Maint / Config) -->
-      <section id="sec-fasttabs" class="win-card module-card">
+      <section id="sec-fasttabs" class="win-card module-card" aria-label="Console Modules">
         <div class="win-head module-head">
           <div class="tabs" role="tablist" aria-label="Console modules">
             <button class="tab-btn active" id="tab-logs" type="button" role="tab" aria-selected="true" aria-controls="log-content">Live Logs</button>
