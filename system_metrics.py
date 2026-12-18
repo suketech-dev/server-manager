@@ -526,3 +526,97 @@ def get_cron_info():
         },
     }
 
+def get_security_info():
+    import ssl
+    from datetime import datetime, timezone
+
+    # 1. Active SSH / TTY sessions
+    sessions = []
+    try:
+        r = subprocess.run(["who"], capture_output=True, text=True, timeout=2)
+        if r.returncode == 0:
+            for line in r.stdout.splitlines():
+                parts = line.split()
+                if len(parts) >= 3:
+                    user = parts[0]
+                    tty = parts[1]
+                    rest = " ".join(parts[2:])
+                    sessions.append({"user": user, "tty": tty, "detail": rest})
+    except Exception:
+        pass
+
+    # 2. Recent security/auth events from audit_logs
+    failed_logins = 0
+    rate_limits = 0
+    auth_events = []
+    try:
+        logs = storage.get_audit_logs(limit=200)
+        for row in logs:
+            act = str(row.get("action", ""))
+            st = str(row.get("status", ""))
+            if act == "auth:ratelimit":
+                rate_limits += 1
+            if act.startswith("auth:") and st in ("fail", "blocked", "error"):
+                failed_logins += 1
+            if act.startswith("auth:") or act.startswith("webhook:") or act == "settings:update":
+                if len(auth_events) < 15:
+                    auth_events.append(row)
+    except Exception:
+        pass
+
+    # 3. Firewall rules (read-only)
+    fw = {"engine": "none", "rule_count": 0}
+    for engine, cmd in (("nftables", ["nft", "list", "ruleset"]), ("iptables", ["iptables", "-S"])):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
+            if r.returncode == 0 and r.stdout.strip():
+                lines = [ln for ln in r.stdout.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+                fw = {"engine": engine, "rule_count": len(lines)}
+                break
+        except Exception:
+            continue
+
+    # 4. Local Caddy HTTPS TLS certificate expiry
+    tls = {"status": "unavailable", "days_left": None, "not_after": "", "subject": ""}
+    try:
+        pem = ssl.get_server_certificate(("127.0.0.1", 443), timeout=2)
+        r = subprocess.run(
+            ["openssl", "x509", "-noout", "-subject", "-enddate"],
+            input=pem,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        if r.returncode == 0:
+            for ln in r.stdout.splitlines():
+                if ln.startswith("subject="):
+                    tls["subject"] = ln.split("=", 1)[1].strip()[:80]
+                elif ln.startswith("notAfter="):
+                    na = ln.split("=", 1)[1].strip()
+                    tls["not_after"] = na
+                    try:
+                        dt = datetime.strptime(na, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+                        days = int((dt - datetime.now(timezone.utc)).total_seconds() // 86400)
+                        tls["days_left"] = days
+                        tls["status"] = "expired" if days < 0 else ("expiring" if days <= 14 else "valid")
+                    except Exception:
+                        tls["status"] = "valid"
+    except Exception:
+        pass
+
+    posture = {
+        "bind_host": os.environ.get("HOST", "127.0.0.1"),
+        "default_pass": os.environ.get("AUTH_PASS", "change-me-now") == "change-me-now",
+        "allow_private_webhook": os.environ.get("ALLOW_PRIVATE_WEBHOOK", "0") == "1",
+    }
+
+    return {
+        "sessions": sessions,
+        "failed_logins": failed_logins,
+        "rate_limits": rate_limits,
+        "auth_events": auth_events,
+        "firewall": fw,
+        "tls": tls,
+        "posture": posture,
+    }
+

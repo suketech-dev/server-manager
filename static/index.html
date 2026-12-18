@@ -18,7 +18,7 @@
     </div>
     <div class="sys-center" aria-live="polite">
       <span class="live-dot" aria-hidden="true"></span>
-      <span>v2.8.0 · Updated <span id="updated">--:--:--</span></span>
+      <span>v2.9.0 · Updated <span id="updated">--:--:--</span></span>
     </div>
     <div class="sys-right">
       <span class="sys-pill">Uptime <strong id="uptime">-</strong></span>
@@ -53,6 +53,10 @@
       <a class="nav-item" href="#cron" data-view="cron" title="Cron & Scheduled Tasks">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg>
         <span>Cron</span>
+      </a>
+      <a class="nav-item" href="#security" data-view="security" title="Security & Sessions">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 17.93c-3.45-1.08-6-4.74-6-8.84V6.3l6-2.25 6 2.25v4.79c0 4.1-2.55 7.76-6 8.84z"/></svg>
+        <span>Security</span>
       </a>
       <div class="dock-sep" role="separator"></div>
       <a class="nav-item" href="#logs" data-view="logs" title="Live Logs (1)">
@@ -270,6 +274,38 @@
             <table>
               <thead><tr><th>Period</th><th>Script</th><th>Exec</th></tr></thead>
               <tbody id="cron-per-rows"><tr><td colspan="3" class="muted">Loading...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Security & Sessions -->
+      <section id="sec-security" class="win-card hidden" aria-label="Security and Sessions">
+        <div class="win-head">
+          <div class="win-title">Security &amp; Sessions</div>
+          <div class="hist-controls">
+            <span id="sec-meta" class="muted hist-meta">-</span>
+            <button class="btn" id="sec-refresh" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="stor-kpi-grid">
+          <div class="stor-kpi"><div class="stor-kpi-lbl">ACTIVE SESSIONS</div><div id="sec-sess-count" class="stor-kpi-val">-</div></div>
+          <div class="stor-kpi"><div class="stor-kpi-lbl">FAILED / RATE-LIMITED</div><div id="sec-fail-count" class="stor-kpi-val">-</div></div>
+          <div class="stor-kpi"><div class="stor-kpi-lbl">FIREWALL</div><div id="sec-fw-val" class="stor-kpi-val">-</div></div>
+          <div class="stor-kpi"><div class="stor-kpi-lbl">TLS CERT</div><div id="sec-tls-val" class="stor-kpi-val">-</div></div>
+        </div>
+        <div id="sec-posture" class="sec-posture"></div>
+        <div class="cron-split">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Status</th><th>Detail</th></tr></thead>
+              <tbody id="sec-auth-rows"><tr><td colspan="5" class="muted">Loading...</td></tr></tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>User</th><th>TTY</th><th>Session</th></tr></thead>
+              <tbody id="sec-sess-rows"><tr><td colspan="3" class="muted">Loading...</td></tr></tbody>
             </table>
           </div>
         </div>

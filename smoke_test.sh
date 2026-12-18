@@ -253,3 +253,10 @@ if [ -n "$PASS" ]; then
   C_CODE=$(echo "$C_BODY" | tail -n 1)
   [ "$C_CODE" = "200" ] && echo "$C_BODY" | grep -q '"crontabs"'     && echo "   OK /api/cron (200)"     || { echo "   FAIL /api/cron got $C_CODE"; exit 1; }
 fi
+
+if [ -n "$PASS" ]; then
+  echo "19) Checking /api/security (200 + tls/sessions keys)..."
+  SEC_BODY=$(curl -ks -u "$USER:$PASS" -w "\n%{http_code}" "$HTTPS_BASE/api/security")
+  SEC_CODE=$(echo "$SEC_BODY" | tail -n 1)
+  [ "$SEC_CODE" = "200" ] && echo "$SEC_BODY" | grep -q '"sessions"' && echo "$SEC_BODY" | grep -q '"tls"'     && echo "   OK /api/security (200)"     || { echo "   FAIL /api/security got $SEC_CODE"; exit 1; }
+fi

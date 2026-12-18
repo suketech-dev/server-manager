@@ -536,7 +536,7 @@ setInterval(() => { if (!document.hidden) refresh(); }, 3000);
 setInterval(() => { if (!document.hidden) loadNetwork(); }, 15000);
 
 /* === Hash View Router === */
-const _validViews = new Set(['overview', 'compute', 'network', 'history', 'storage', 'cron', 'logs', 'audit', 'maint', 'config']);
+const _validViews = new Set(['overview', 'compute', 'network', 'history', 'storage', 'cron', 'security', 'logs', 'audit', 'maint', 'config']);
 const _fastTabViews = new Set(['logs', 'audit', 'maint', 'config']);
 
 function setView(view, updateHash = true) {
@@ -547,6 +547,7 @@ function setView(view, updateHash = true) {
   const secHistory = $('sec-history');
   const secStorage = $('sec-storage');
   const secCron = $('sec-cron');
+  const secSecurity = $('sec-security');
   const secFastTabs = $('sec-fasttabs');
 
   const isOverview = v === 'overview';
@@ -555,6 +556,7 @@ function setView(view, updateHash = true) {
   const isHistory = v === 'history';
   const isStorage = v === 'storage';
   const isCron = v === 'cron';
+  const isSecurity = v === 'security';
   const isFastTab = _fastTabViews.has(v);
 
   if (secOverview) secOverview.classList.toggle('hidden', !isOverview);
@@ -563,6 +565,7 @@ function setView(view, updateHash = true) {
   if (secHistory) secHistory.classList.toggle('hidden', !isHistory);
   if (secStorage) secStorage.classList.toggle('hidden', !isStorage);
   if (secCron) secCron.classList.toggle('hidden', !isCron);
+  if (secSecurity) secSecurity.classList.toggle('hidden', !isSecurity);
   if (secFastTabs) secFastTabs.classList.toggle('hidden', !isFastTab);
 
   // Sync sidebar active item
@@ -583,6 +586,8 @@ function setView(view, updateHash = true) {
     loadStorage();
   } else if (isCron) {
     loadCron();
+  } else if (isSecurity) {
+    loadSecurity();
   } else if (isOverview) {
     refresh();
   }
@@ -881,4 +886,67 @@ async function loadCron() {
 }
 
 on('cron-refresh', 'click', loadCron);
+
+/* === Security & Sessions (v2.9.0) === */
+let securityInFlight = false;
+
+async function loadSecurity() {
+  if (securityInFlight) return;
+  securityInFlight = true;
+  const authBody = $('sec-auth-rows');
+  const sessBody = $('sec-sess-rows');
+  const postureEl = $('sec-posture');
+  try {
+    const res = await fetch('/api/security');
+    const d = await readJsonSafe(res);
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+
+    const sessions = d.sessions || [];
+    const fw = d.firewall || {};
+    const tls = d.tls || {};
+    const pos = d.posture || {};
+
+    setText('sec-sess-count', String(sessions.length));
+    setText('sec-fail-count', `${d.failed_logins || 0} / ${d.rate_limits || 0}`);
+    setText('sec-fw-val', fw.engine && fw.engine !== 'none' ? `${fw.engine} (${fw.rule_count})` : 'none');
+    setText('sec-tls-val', tls.days_left !== null && tls.days_left !== undefined ? `${tls.days_left}d (${tls.status})` : (tls.status || 'n/a'));
+    setText('sec-meta', tls.not_after ? `TLS exp: ${tls.not_after}` : 'Security posture & sessions');
+
+    if (postureEl) {
+      const pills = [
+        `<span class="mode-pill ${pos.bind_host === '127.0.0.1' ? '' : 'ro'}">Bind: ${escapeHtml(pos.bind_host || '?')}</span>`,
+        `<span class="mode-pill ${pos.default_pass ? 'ro' : ''}">Password: ${pos.default_pass ? 'DEFAULT (change now!)' : 'Custom'}</span>`,
+        `<span class="mode-pill ${pos.allow_private_webhook ? 'ro' : ''}">Webhook SSRF Guard: ${pos.allow_private_webhook ? 'Relaxed' : 'Strict'}</span>`,
+      ];
+      postureEl.innerHTML = pills.join('');
+    }
+
+    const evs = d.auth_events || [];
+    if (authBody) {
+      authBody.innerHTML = evs.length
+        ? evs.map((e) => `<tr>
+            <td class="muted">${escapeHtml(e.time || '')}</td>
+            <td>${escapeHtml(e.actor || '')}</td>
+            <td><code>${escapeHtml(e.action || '')}</code></td>
+            <td><span class="mode-pill ${e.status === 'ok' ? '' : 'ro'}">${escapeHtml(e.status || '')}</span></td>
+            <td class="muted">${escapeHtml(e.detail || e.target || '')}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="5" class="muted">No recent auth/security events</td></tr>';
+    }
+
+    if (sessBody) {
+      sessBody.innerHTML = sessions.length
+        ? sessions.map((s) => `<tr><td>${escapeHtml(s.user)}</td><td><code>${escapeHtml(s.tty)}</code></td><td class="muted">${escapeHtml(s.detail)}</td></tr>`).join('')
+        : '<tr><td colspan="3" class="muted">No active TTY/SSH sessions</td></tr>';
+    }
+  } catch (e) {
+    setText('sec-meta', `Error: ${e.message}`);
+    if (authBody) authBody.innerHTML = `<tr><td colspan="5" class="muted">Failed to load security info: ${escapeHtml(e.message)}</td></tr>`;
+    showToast(`Failed to load security info: ${e.message}`);
+  } finally {
+    securityInFlight = false;
+  }
+}
+
+on('sec-refresh', 'click', loadSecurity);
 
