@@ -143,3 +143,35 @@ document.getElementById('log-refresh').addEventListener('click', loadLog);
 document.getElementById('audit-refresh').addEventListener('click', loadAudit);
 refresh(); loadNetwork(); loadLog(); loadAudit();
 setInterval(refresh, 3000); setInterval(loadNetwork, 15000);
+
+async function loadMaintenance() {
+  try {
+    const res = await fetch('/api/maintenance');
+    if (!res.ok) return;
+    const d = await res.json();
+    document.getElementById('maint-apk-count').textContent = d.apk_count || 0;
+    document.getElementById('maint-apk').textContent = (d.apk_updates && d.apk_updates.length) ? d.apk_updates.join('\n') : 'System is up to date';
+    document.getElementById('maint-disk').innerHTML = (d.disk_dirs || []).map(x =>
+      `<tr><td class="mono">${escapeHtml(x.path)}</td><td class="num mono"><strong>${escapeHtml(x.size)}</strong></td></tr>`
+    ).join('') || '<tr><td colspan="2" style="color:var(--muted)">No data</td></tr>';
+    document.getElementById('maint-cron').textContent = (d.crons && d.crons.length) ? d.crons.join('\n') : '(No active cron jobs)';
+  } catch (e) {}
+}
+
+function switchTab(tab) {
+  const isLogs = tab === 'logs', isAudit = tab === 'audit', isMaint = tab === 'maint';
+  document.getElementById('tab-logs').classList.toggle('active', isLogs);
+  document.getElementById('tab-audit').classList.toggle('active', isAudit);
+  document.getElementById('tab-maint').classList.toggle('active', isMaint);
+  document.getElementById('log-toolbar').classList.toggle('hidden', !isLogs);
+  document.getElementById('audit-toolbar').classList.toggle('hidden', !isAudit);
+  document.getElementById('maint-toolbar').classList.toggle('hidden', !isMaint);
+  document.getElementById('log-content').classList.toggle('hidden', !isLogs);
+  document.getElementById('audit-panel').classList.toggle('hidden', !isAudit);
+  document.getElementById('maint-panel').classList.toggle('hidden', !isMaint);
+  if (isAudit) loadAudit();
+  if (isMaint) loadMaintenance();
+}
+
+document.getElementById('tab-maint').addEventListener('click', () => switchTab('maint'));
+document.getElementById('maint-refresh').addEventListener('click', loadMaintenance);

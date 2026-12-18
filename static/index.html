@@ -13,7 +13,7 @@
       <div class="logo">AS</div>
       <div>
         <h1 id="host">codeos</h1>
-        <div class="subtitle"><span class="dot"></span><span>Live Console · v1.6 · Updated <span id="updated">--:--:--</span></span></div>
+        <div class="subtitle"><span class="dot"></span><span>Live Console · v1.7 · Updated <span id="updated">--:--:--</span></span></div>
       </div>
     </div>
     <div class="header-right">
@@ -63,16 +63,35 @@
     </div>
     <div class="card">
       <div class="card-head">
-        <div class="tabs"><button class="tab-btn active" id="tab-logs">Live Logs</button><button class="tab-btn" id="tab-audit">Audit Trail</button></div>
+        <div class="tabs">
+          <button class="tab-btn active" id="tab-logs">Live Logs</button>
+          <button class="tab-btn" id="tab-audit">Audit Trail</button>
+          <button class="tab-btn" id="tab-maint">Maintenance</button>
+        </div>
         <div class="log-controls" id="log-toolbar">
           <input class="filter-input" id="log-filter" type="text" placeholder="Filter logs...">
           <select id="log-select"><option value="server-studio.err">server-studio.err</option><option value="server-studio.log">server-studio.log</option><option value="messages">messages</option></select>
           <button class="btn" id="log-refresh">Refresh</button>
         </div>
         <div class="log-controls hidden" id="audit-toolbar"><button class="btn" id="audit-refresh">Refresh</button></div>
+        <div class="log-controls hidden" id="maint-toolbar"><button class="btn" id="maint-refresh">Refresh</button></div>
       </div>
       <pre class="log-box" id="log-content">Loading log...</pre>
       <div class="audit-wrap hidden" id="audit-panel"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Status</th></tr></thead><tbody id="audit-rows"><tr><td colspan="5" style="color:var(--muted)">No actions yet</td></tr></tbody></table></div>
+      <div class="audit-wrap hidden" id="maint-panel">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+          <div>
+            <div class="label" style="margin-bottom:6px">Disk Breakdown</div>
+            <table><thead><tr><th>Directory</th><th class="num">Size</th></tr></thead><tbody id="maint-disk"><tr><td colspan="2" style="color:var(--muted)">Loading...</td></tr></tbody></table>
+          </div>
+          <div>
+            <div class="label" style="margin-bottom:6px">APK Updates (<span id="maint-apk-count">0</span>)</div>
+            <pre class="log-box" id="maint-apk" style="min-height:110px;max-height:140px">Checking...</pre>
+          </div>
+        </div>
+        <div class="label" style="margin-bottom:6px">Cron Jobs (/etc/crontabs/root)</div>
+        <pre class="log-box" id="maint-cron" style="min-height:80px;max-height:120px">Loading...</pre>
+      </div>
     </div>
   </div>
 </main>
