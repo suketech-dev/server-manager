@@ -158,11 +158,25 @@ def record_audit(actor, action, target, status, detail=""):
         finally:
             conn.close()
 
-def get_audit_logs(limit=30):
+def get_audit_logs(limit=30, action="", status=""):
+    lim = max(1, min(200, int(limit)))
+    clauses = []
+    params = []
+    if action:
+        clauses.append("action = ?")
+        params.append(str(action))
+    if status:
+        clauses.append("status = ?")
+        params.append(str(status))
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    params.append(lim)
     with DB_LOCK:
         conn = _connect()
         try:
-            rows = conn.execute("SELECT ts, actor, action, target, status, detail FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            rows = conn.execute(
+                f"SELECT ts, actor, action, target, status, detail FROM audit_logs {where} ORDER BY id DESC LIMIT ?",
+                params,
+            ).fetchall()
         finally:
             conn.close()
     return [

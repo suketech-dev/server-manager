@@ -74,11 +74,11 @@ def _get_session_user(token):
         return None
     now = time.time()
     with SESSION_LOCK:
+        expired = [k for k, v in SESSIONS.items() if v["exp"] < now]
+        for k in expired[:64]:
+            SESSIONS.pop(k, None)
         data = SESSIONS.get(token)
         if not data:
-            return None
-        if data["exp"] < now:
-            SESSIONS.pop(token, None)
             return None
         return data["user"]
 
@@ -229,7 +229,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path == "/api/network":
             self._send_json(200, metrics.get_network_info())
         elif parsed.path == "/api/audit":
-            self._send_json(200, {"items": storage.get_audit_logs(30)})
+            qs = parse_qs(parsed.query)
+            action = qs.get("action", [""])[0].strip()
+            status = qs.get("status", [""])[0].strip()
+            try:
+                limit = int(qs.get("limit", ["30"])[0])
+            except ValueError:
+                limit = 30
+            self._send_json(200, {"items": storage.get_audit_logs(limit=limit, action=action, status=status)})
         elif parsed.path == "/api/maintenance":
             self._send_json(200, metrics.get_maintenance_info())
         elif parsed.path == "/api/settings":
@@ -332,8 +339,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/settings":
+            ok, reason = metrics.validate_webhook_url(body.get("webhook_url", ""))
+            if not ok:
+                storage.record_audit(actor, "settings:update", "webhook", "blocked", reason)
+                self._send_json(400, {"error": reason})
+                return
             try:
-                saved = storage.save_settings(body.get("mem_alert_pct", 85), body.get("disk_alert_pct", 85))
+                saved = storage.save_settings(body)
                 storage.record_audit(actor, "settings:update", "alerts", "ok", f"RAM>={saved['mem_alert_pct']}% Disk>={saved['disk_alert_pct']}%")
                 self._send_json(200, saved)
             except Exception as e:
