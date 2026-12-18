@@ -165,7 +165,7 @@ def tail_log(log_key, lines=150):
         return f"(File not found or empty: {path})", None
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
-            content = f.readlines()[-lines:]
+            content = list(__import__('collections').deque(f, maxlen=lines))
         return "".join(content) if content else "(Log file is empty)", None
     except Exception as e:
         return None, str(e)
@@ -265,11 +265,106 @@ def validate_webhook_url(url):
     u = url.strip()
     if not u:
         return True, ""
+    import ipaddress
+    import socket
     from urllib.parse import urlparse
     parsed = urlparse(u)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    if parsed.scheme not in ("http", "https") or not parsed.netloc or not parsed.hostname:
         return False, "webhook_url must start with http:// or https://"
+    allow_private = os.environ.get("ALLOW_PRIVATE_WEBHOOK", "0") == "1"
+    if not allow_private:
+        try:
+            infos = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+        except socket.gaierror:
+            return False, f"Cannot resolve webhook host: {parsed.hostname}"
+        for info in infos:
+            ip_str = info[4][0]
+            try:
+                ip_obj = ipaddress.ip_address(ip_str)
+            except ValueError:
+                continue
+            if (ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local
+                    or ip_obj.is_multicast or ip_obj.is_reserved or ip_obj.is_unspecified):
+                return False, f"Blocked private/internal webhook IP ({ip_str})"
     return True, ""
+
+
+_WEBHOOK_LOCK = None
+_LAST_WEBHOOK_TS = {}
+
+
+def send_webhook_payload(url, payload, timeout=5):
+    import urllib.request
+    import urllib.error
+    ok, reason = validate_webhook_url(url)
+    if not ok:
+        return False, f"blocked: {reason}"
+    if not str(url or "").strip():
+        return False, "webhook_url is empty"
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        url.strip(),
+        data=data,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "AlpineServerStudio/2.5.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            code = getattr(resp, "status", 200)
+            return 200 <= code < 300, f"HTTP {code}"
+    except urllib.error.HTTPError as e:
+        return False, f"HTTP {e.code}"
+    except Exception as e:
+        return False, str(e)
+
+
+def dispatch_alert_webhook(alerts, settings, hostname, audit_fn=None):
+    """Send webhook alerts asynchronously with per-message cooldown."""
+    global _WEBHOOK_LOCK
+    import threading
+    import time as _time
+    if not alerts or not isinstance(settings, dict):
+        return
+    url = str(settings.get("webhook_url", "") or "").strip()
+    if not url:
+        return
+    try:
+        cooldown = max(30, min(86400, int(settings.get("webhook_cooldown_sec", 300))))
+    except (TypeError, ValueError):
+        cooldown = 300
+
+    if _WEBHOOK_LOCK is None:
+        _WEBHOOK_LOCK = threading.Lock()
+
+    now = _time.time()
+    key = "|".join(sorted(str(a) for a in alerts))
+    with _WEBHOOK_LOCK:
+        last = _LAST_WEBHOOK_TS.get(key, 0.0)
+        if now - last < cooldown:
+            return
+        _LAST_WEBHOOK_TS[key] = now
+
+    payload = {
+        "event": "alert",
+        "hostname": hostname,
+        "alerts": list(alerts),
+        "ts": int(now),
+        "source": "alpine-server-studio/2.5.0",
+    }
+
+    def _worker():
+        ok, detail = send_webhook_payload(url, payload, timeout=5)
+        if audit_fn:
+            try:
+                status = "ok" if ok else ("blocked" if str(detail).startswith("blocked:") else "error")
+                audit_fn("system", "webhook:alert", hostname, status, str(detail)[:180])
+            except Exception:
+                pass
+
+    threading.Thread(target=_worker, daemon=True).start()
 
 def get_process_comm(pid):
     try:

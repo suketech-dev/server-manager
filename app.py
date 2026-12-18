@@ -255,27 +255,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"items": storage.get_audit_logs(limit=limit, action=action, status=status)})
         elif parsed.path == "/api/maintenance":
             self._send_json(200, metrics.get_maintenance_info())
-        elif parsed.path == "/api/settings/test-webhook":
-            cfg = storage.get_settings()
-            url = str(cfg.get("webhook_url", "") or "").strip()
-            if not url:
-                self._send_json(400, {"error": "No webhook_url configured"})
-                return
-            payload = {
-                "event": "test",
-                "hostname": os.uname().nodename,
-                "message": "Alpine Server Studio v2.5.0 test webhook",
-            }
-            ok, detail = metrics.send_webhook_payload(url, payload, timeout=5)
-            status_lbl = "ok" if ok else ("blocked" if str(detail).startswith("blocked:") else "error")
-            storage.record_audit(user, "webhook:test", self._client_ip(), status_lbl, detail)
-            if ok:
-                self._send_json(200, {"ok": True, "detail": detail})
-            else:
-                self._send_json(502, {"ok": False, "error": detail})
-            return
-
-        if parsed.path == "/api/settings":
+        elif parsed.path == "/api/settings":
             self._send_json(200, storage.get_settings())
         elif parsed.path == "/api/config":
             qs = parse_qs(parsed.query)
@@ -390,6 +370,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception as e:
                 self._send_json(400, {"error": str(e)})
             return
+        if parsed.path == "/api/settings/test-webhook":
+            cfg = storage.get_settings()
+            url = str(cfg.get("webhook_url", "") or "").strip()
+            if not url:
+                self._send_json(400, {"error": "No webhook_url configured"})
+                return
+            payload = {
+                "event": "test",
+                "hostname": os.uname().nodename,
+                "message": "Alpine Server Studio v2.5.0 test webhook",
+            }
+            ok, detail = metrics.send_webhook_payload(url, payload, timeout=5)
+            status_lbl = "ok" if ok else ("blocked" if str(detail).startswith("blocked:") else "error")
+            storage.record_audit(actor, "webhook:test", self._client_ip(), status_lbl, detail)
+            if ok:
+                self._send_json(200, {"ok": True, "detail": detail})
+            else:
+                self._send_json(502, {"ok": False, "error": detail})
+            return
+
         if parsed.path == "/api/service":
             name, action = body.get("name"), body.get("action")
             if name not in metrics.ALLOWED_SERVICES or action not in ("start", "stop", "restart"):
