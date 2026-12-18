@@ -420,10 +420,16 @@ function switchTab(tab) {
   const isCfg = tab === 'config';
 
   const toggleClass = (id, cls, force) => { const el = $(id); if (el) el.classList.toggle(cls, force); };
-  toggleClass('tab-logs', 'active', isLogs);
-  toggleClass('tab-audit', 'active', isAudit);
-  toggleClass('tab-maint', 'active', isMaint);
-  toggleClass('tab-config', 'active', isCfg);
+  const setTab = (id, active) => {
+    const el = $(id);
+    if (!el) return;
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-selected', active ? 'true' : 'false');
+  };
+  setTab('tab-logs', isLogs);
+  setTab('tab-audit', isAudit);
+  setTab('tab-maint', isMaint);
+  setTab('tab-config', isCfg);
 
   toggleClass('log-toolbar', 'hidden', !isLogs);
   toggleClass('audit-toolbar', 'hidden', !isAudit);

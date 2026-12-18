@@ -25,7 +25,7 @@
   </div>
 </header>
 <main>
-  <div id="alert-bar"></div>
+  <div id="alert-bar" role="alert" aria-live="assertive"></div>
   <div class="kpi-grid">
     <div class="card kpi-card">
       <div><div class="card-head" style="margin-bottom:6px"><span class="label">Load Average</span><span class="hint">1m / 5m / 15m</span></div><div class="val med" id="load">-</div></div>
@@ -64,15 +64,15 @@
     </div>
     <div class="card">
       <div class="card-head">
-        <div class="tabs">
-          <button class="tab-btn active" id="tab-logs" type="button">Live Logs</button>
-          <button class="tab-btn" id="tab-audit" type="button">Audit Trail</button>
-          <button class="tab-btn" id="tab-maint" type="button">Maintenance</button>
-          <button class="tab-btn" id="tab-config" type="button">Config</button>
+        <div class="tabs" role="tablist" aria-label="Console views">
+          <button class="tab-btn active" id="tab-logs" type="button" role="tab" aria-selected="true" aria-controls="log-content">Live Logs</button>
+          <button class="tab-btn" id="tab-audit" type="button" role="tab" aria-selected="false" aria-controls="audit-panel">Audit Trail</button>
+          <button class="tab-btn" id="tab-maint" type="button" role="tab" aria-selected="false" aria-controls="maint-panel">Maintenance</button>
+          <button class="tab-btn" id="tab-config" type="button" role="tab" aria-selected="false" aria-controls="cfg-content">Config</button>
         </div>
         <div class="log-controls" id="log-toolbar">
-          <input class="filter-input" id="log-filter" type="text" placeholder="Filter logs...">
-          <select id="log-select"><option value="server-studio.err">server-studio.err</option><option value="server-studio.log">server-studio.log</option><option value="messages">messages</option></select>
+          <input class="filter-input" id="log-filter" type="text" aria-label="Filter log lines" placeholder="Filter logs...">
+          <select id="log-select" aria-label="Select log file"><option value="server-studio.err">server-studio.err</option><option value="server-studio.log">server-studio.log</option><option value="messages">messages</option></select>
           <button class="btn" id="log-refresh" type="button">Refresh</button>
         </div>
         <div class="log-controls hidden" id="audit-toolbar">
@@ -88,7 +88,7 @@
         </div>
         <div class="log-controls hidden" id="maint-toolbar"><button class="btn" id="maint-refresh" type="button">Refresh</button></div>
         <div class="log-controls hidden" id="cfg-toolbar">
-          <select id="cfg-select">
+          <select id="cfg-select" aria-label="Select config file">
             <option value="hosts">/etc/hosts</option>
             <option value="resolv.conf">/etc/resolv.conf</option>
             <option value="interfaces">/etc/network/interfaces</option>
@@ -143,7 +143,7 @@
     </div>
   </div>
 </main>
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <script src="/static/app.js"></script>
 </body>
 </html>
