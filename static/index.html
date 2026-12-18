@@ -18,7 +18,7 @@
     </div>
     <div class="sys-center" aria-live="polite">
       <span class="live-dot" aria-hidden="true"></span>
-      <span>v2.7.0 · Updated <span id="updated">--:--:--</span></span>
+      <span>v2.8.0 · Updated <span id="updated">--:--:--</span></span>
     </div>
     <div class="sys-right">
       <span class="sys-pill">Uptime <strong id="uptime">-</strong></span>
@@ -49,6 +49,10 @@
       <a class="nav-item" href="#storage" data-view="storage" title="Storage & Mounts">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm2 1v2h2V6H6zm-2 9a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4zm2 1v2h2v-2H6z"/></svg>
         <span>Storage</span>
+      </a>
+      <a class="nav-item" href="#cron" data-view="cron" title="Cron & Scheduled Tasks">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg>
+        <span>Cron</span>
       </a>
       <div class="dock-sep" role="separator"></div>
       <a class="nav-item" href="#logs" data-view="logs" title="Live Logs (1)">
@@ -238,6 +242,36 @@
             </thead>
             <tbody id="stor-rows"><tr><td colspan="7" class="muted">Loading...</td></tr></tbody>
           </table>
+        </div>
+      </section>
+
+      <!-- Cron & Scheduled Tasks -->
+      <section id="sec-cron" class="win-card hidden" aria-label="Cron and Scheduled Tasks">
+        <div class="win-head">
+          <div class="win-title">Cron &amp; Scheduled Tasks <span class="muted" style="font-weight:400;font-size:12px;">(read-only)</span></div>
+          <div class="hist-controls">
+            <span id="cron-meta" class="muted hist-meta">-</span>
+            <button class="btn" id="cron-refresh" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="stor-kpi-grid cron-kpi-grid">
+          <div class="stor-kpi"><div class="stor-kpi-lbl">CROND SERVICE</div><div id="cron-status" class="stor-kpi-val">-</div></div>
+          <div class="stor-kpi"><div class="stor-kpi-lbl">CRONTAB ENTRIES</div><div id="cron-tab-count" class="stor-kpi-val">-</div></div>
+          <div class="stor-kpi"><div class="stor-kpi-lbl">PERIODIC SCRIPTS</div><div id="cron-per-count" class="stor-kpi-val">-</div></div>
+        </div>
+        <div class="cron-split">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>User</th><th>Schedule</th><th>Command</th></tr></thead>
+              <tbody id="cron-tab-rows"><tr><td colspan="3" class="muted">Loading...</td></tr></tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Period</th><th>Script</th><th>Exec</th></tr></thead>
+              <tbody id="cron-per-rows"><tr><td colspan="3" class="muted">Loading...</td></tr></tbody>
+            </table>
+          </div>
         </div>
       </section>
 

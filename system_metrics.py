@@ -453,3 +453,76 @@ def get_storage_info():
         },
     }
 
+def get_cron_info():
+    crond_status = "unknown"
+    try:
+        r = subprocess.run(["rc-service", "crond", "status"], capture_output=True, text=True, timeout=2)
+        out = (r.stdout + " " + r.stderr).lower()
+        if "started" in out:
+            crond_status = "started"
+        elif "stopped" in out:
+            crond_status = "stopped"
+        elif r.returncode == 0:
+            crond_status = "started"
+    except Exception:
+        crond_status = "unknown"
+
+    crontabs = []
+    cron_dir = "/etc/crontabs"
+    if os.path.isdir(cron_dir):
+        try:
+            for name in sorted(os.listdir(cron_dir)):
+                fpath = os.path.join(cron_dir, name)
+                if os.path.islink(fpath) or not os.path.isfile(fpath):
+                    continue
+                try:
+                    with open(fpath, "r", encoding="utf-8", errors="replace") as f:
+                        raw = f.read(32768)
+                except OSError:
+                    continue
+                for line in raw.splitlines():
+                    s = line.strip()
+                    if not s or s.startswith("#"):
+                        continue
+                    parts = s.split(None, 5)
+                    if len(parts) == 6:
+                        sched = " ".join(parts[:5])
+                        cmd = parts[5]
+                    else:
+                        sched = parts[0]
+                        cmd = " ".join(parts[1:]) if len(parts) > 1 else ""
+                    crontabs.append({"user": name, "schedule": sched, "command": cmd})
+        except OSError:
+            pass
+
+    periodic = []
+    for period in ("15min", "hourly", "daily", "weekly", "monthly"):
+        pdir = os.path.join("/etc/periodic", period)
+        if not os.path.isdir(pdir):
+            continue
+        try:
+            for name in sorted(os.listdir(pdir)):
+                if name.startswith("."):
+                    continue
+                fpath = os.path.join(pdir, name)
+                if not os.path.isfile(fpath):
+                    continue
+                periodic.append({
+                    "period": period,
+                    "name": name,
+                    "path": fpath,
+                    "executable": os.access(fpath, os.X_OK),
+                })
+        except OSError:
+            pass
+
+    return {
+        "crond_status": crond_status,
+        "crontabs": crontabs,
+        "periodic": periodic,
+        "summary": {
+            "crontab_count": len(crontabs),
+            "periodic_count": len(periodic),
+        },
+    }
+

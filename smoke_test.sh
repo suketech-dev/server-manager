@@ -246,3 +246,10 @@ if [ -n "$PASS" ]; then
   S_CODE=$(echo "$S_BODY" | tail -n 1)
   [ "$S_CODE" = "200" ] && echo "$S_BODY" | grep -q '"mounts"'     && echo "   OK /api/storage (200)"     || { echo "   FAIL /api/storage got $S_CODE"; exit 1; }
 fi
+
+if [ -n "$PASS" ]; then
+  echo "18) Checking /api/cron (200 + crontabs list)..."
+  C_BODY=$(curl -ks -u "$USER:$PASS" -w "\n%{http_code}" "$HTTPS_BASE/api/cron")
+  C_CODE=$(echo "$C_BODY" | tail -n 1)
+  [ "$C_CODE" = "200" ] && echo "$C_BODY" | grep -q '"crontabs"'     && echo "   OK /api/cron (200)"     || { echo "   FAIL /api/cron got $C_CODE"; exit 1; }
+fi

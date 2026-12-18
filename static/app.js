@@ -536,7 +536,7 @@ setInterval(() => { if (!document.hidden) refresh(); }, 3000);
 setInterval(() => { if (!document.hidden) loadNetwork(); }, 15000);
 
 /* === Hash View Router === */
-const _validViews = new Set(['overview', 'compute', 'network', 'history', 'storage', 'logs', 'audit', 'maint', 'config']);
+const _validViews = new Set(['overview', 'compute', 'network', 'history', 'storage', 'cron', 'logs', 'audit', 'maint', 'config']);
 const _fastTabViews = new Set(['logs', 'audit', 'maint', 'config']);
 
 function setView(view, updateHash = true) {
@@ -546,6 +546,7 @@ function setView(view, updateHash = true) {
   const secNetwork = $('sec-network');
   const secHistory = $('sec-history');
   const secStorage = $('sec-storage');
+  const secCron = $('sec-cron');
   const secFastTabs = $('sec-fasttabs');
 
   const isOverview = v === 'overview';
@@ -553,6 +554,7 @@ function setView(view, updateHash = true) {
   const isNetwork = v === 'network';
   const isHistory = v === 'history';
   const isStorage = v === 'storage';
+  const isCron = v === 'cron';
   const isFastTab = _fastTabViews.has(v);
 
   if (secOverview) secOverview.classList.toggle('hidden', !isOverview);
@@ -560,6 +562,7 @@ function setView(view, updateHash = true) {
   if (secNetwork) secNetwork.classList.toggle('hidden', !(isOverview || isNetwork));
   if (secHistory) secHistory.classList.toggle('hidden', !isHistory);
   if (secStorage) secStorage.classList.toggle('hidden', !isStorage);
+  if (secCron) secCron.classList.toggle('hidden', !isCron);
   if (secFastTabs) secFastTabs.classList.toggle('hidden', !isFastTab);
 
   // Sync sidebar active item
@@ -578,6 +581,8 @@ function setView(view, updateHash = true) {
     loadHistory();
   } else if (isStorage) {
     loadStorage();
+  } else if (isCron) {
+    loadCron();
   } else if (isOverview) {
     refresh();
   }
@@ -830,4 +835,50 @@ async function loadStorage() {
 }
 
 on('stor-refresh', 'click', loadStorage);
+
+/* === Cron & Scheduled Tasks (v2.8.0) === */
+let cronInFlight = false;
+
+async function loadCron() {
+  if (cronInFlight) return;
+  cronInFlight = true;
+  const tabBody = $('cron-tab-rows');
+  const perBody = $('cron-per-rows');
+  try {
+    const res = await fetch('/api/cron');
+    const d = await readJsonSafe(res);
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+
+    const st = d.crond_status || 'unknown';
+    const stEl = $('cron-status');
+    if (stEl) {
+      stEl.innerHTML = `<span class="mode-pill ${st === 'started' ? '' : 'ro'}">${escapeHtml(st)}</span>`;
+    }
+    setText('cron-tab-count', String((d.summary && d.summary.crontab_count) ?? 0));
+    setText('cron-per-count', String((d.summary && d.summary.periodic_count) ?? 0));
+    setText('cron-meta', '/etc/crontabs & /etc/periodic');
+
+    const tabs = d.crontabs || [];
+    if (tabBody) {
+      tabBody.innerHTML = tabs.length
+        ? tabs.map((c) => `<tr><td>${escapeHtml(c.user)}</td><td><code>${escapeHtml(c.schedule)}</code></td><td><code>${escapeHtml(c.command)}</code></td></tr>`).join('')
+        : '<tr><td colspan="3" class="muted">No crontab entries</td></tr>';
+    }
+
+    const pers = d.periodic || [];
+    if (perBody) {
+      perBody.innerHTML = pers.length
+        ? pers.map((x) => `<tr><td>${escapeHtml(x.period)}</td><td><code>${escapeHtml(x.name)}</code></td><td><span class="mode-pill ${x.executable ? '' : 'ro'}">${x.executable ? 'exec' : 'no-x'}</span></td></tr>`).join('')
+        : '<tr><td colspan="3" class="muted">No periodic scripts</td></tr>';
+    }
+  } catch (e) {
+    setText('cron-meta', `Error: ${e.message}`);
+    if (tabBody) tabBody.innerHTML = `<tr><td colspan="3" class="muted">Failed to load cron: ${escapeHtml(e.message)}</td></tr>`;
+    showToast(`Failed to load cron: ${e.message}`);
+  } finally {
+    cronInFlight = false;
+  }
+}
+
+on('cron-refresh', 'click', loadCron);
 

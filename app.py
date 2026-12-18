@@ -260,6 +260,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, metrics.get_network_info())
         elif parsed.path == "/api/storage":
             self._send_json(200, metrics.get_storage_info())
+        elif parsed.path == "/api/cron":
+            self._send_json(200, metrics.get_cron_info())
         elif parsed.path == "/api/audit":
             qs = parse_qs(parsed.query)
             action = qs.get("action", [""])[0].strip()
@@ -395,7 +397,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload = {
                 "event": "test",
                 "hostname": os.uname().nodename,
-                "message": "Alpine Server Studio v2.7.0 test webhook",
+                "message": "Alpine Server Studio v2.8.0 test webhook",
             }
             ok, detail = metrics.send_webhook_payload(url, payload, timeout=5)
             status_lbl = "ok" if ok else ("blocked" if str(detail).startswith("blocked:") else "error")
